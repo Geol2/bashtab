@@ -60,5 +60,9 @@ __gbt_git_completion() {
 [[ -f /mingw64/share/git/completion/git-completion.bash ]] &&
   complete -o bashdefault -o default -o nospace -F __gbt_git_completion git
 
+# console code page for Windows programs (bashtab's "Windows 프로그램 출력"
+# option): the shell's pseudo console starts with the system one (949)
+[[ -n $BASHTAB_CODEPAGE ]] && chcp.com "$BASHTAB_CODEPAGE" > /dev/null 2>&1
+
 # user's own config
 [[ -f ~/.bashrc ]] && . ~/.bashrc
