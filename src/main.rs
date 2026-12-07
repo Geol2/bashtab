@@ -1550,6 +1550,9 @@ enum Opt {
     None,
     CpUtf8,
     CpSystem,
+    FontSmaller,
+    FontBigger,
+    FontPick,
     Close,
 }
 
@@ -1567,14 +1570,33 @@ fn options() -> &'static mut Options {
 }
 
 const OPT_W: i32 = 480;
-const OPT_H: i32 = 300;
+const OPT_H: i32 = 430;
 
 /// Clickable parts of the options window, in client coordinates.
 fn option_rects(w: i32, h: i32) -> Vec<(RECT, Opt)> {
     let pad = scale(24);
     let row = |top: i32| RECT { left: pad, top, right: w - pad, bottom: top + scale(52) };
     let close = RECT { left: w - pad - scale(88), top: h - pad - scale(34), right: w - pad, bottom: h - pad };
-    vec![(row(scale(108)), Opt::CpUtf8), (row(scale(168)), Opt::CpSystem), (close, Opt::Close)]
+    let card = font_card(w);
+    let cy = (card.top + card.bottom) / 2;
+    let btn = |right: i32, bw: i32| RECT { left: right - bw, top: cy - scale(15), right, bottom: cy + scale(15) };
+    let pick = btn(card.right - scale(12), scale(96));
+    let bigger = btn(pick.left - scale(8), scale(32));
+    let smaller = btn(bigger.left - scale(4), scale(32));
+    vec![
+        (row(scale(108)), Opt::CpUtf8),
+        (row(scale(168)), Opt::CpSystem),
+        (smaller, Opt::FontSmaller),
+        (bigger, Opt::FontBigger),
+        (pick, Opt::FontPick),
+        (close, Opt::Close),
+    ]
+}
+
+/// The terminal font card in the options window.
+fn font_card(w: i32) -> RECT {
+    let pad = scale(24);
+    RECT { left: pad, top: scale(286), right: w - pad, bottom: scale(286) + scale(64) }
 }
 
 /// Settings window ("옵션" in the ▾ menu). Changes apply right away.
@@ -1647,11 +1669,39 @@ unsafe fn paint_options(hwnd: HWND) {
         text(mem, a.fonts.ui, l, &line(pad + scale(34 + 22 * k as i32), scale(22)), C_DIM, ONE_LINE | DT_END_ELLIPSIS);
     }
 
+    // terminal font: name and size, a preview in it, size -/+ and a picker
+    text(mem, a.fonts.bold, "터미널 글꼴 (새 탭부터 적용)", &line(scale(246), scale(24)), C_TEXT, ONE_LINE);
+    let card = font_card(rc.right);
+    round_rect(mem, &card, scale(10), C_CARD, Some(C_CARD_EDGE));
+    let btns_left = option_rects(rc.right, rc.bottom).iter().find(|(_, o)| *o == Opt::FontSmaller).map_or(card.right, |(r, _)| r.left);
+    let cy = (card.top + card.bottom) / 2;
+    let info = |top: i32, bottom: i32| RECT { left: card.left + scale(16), top, right: btns_left - scale(12), bottom };
+    let name = if a.term_font.is_empty() { "mintty 기본 설정 (~/.minttyrc)".to_string() } else { format!("{} · {}pt", a.term_font, a.term_size) };
+    text(mem, a.fonts.ui, &name, &info(card.top + scale(6), cy), C_TEXT, ONE_LINE | DT_END_ELLIPSIS);
+    if !a.term_font.is_empty() {
+        let px = a.term_size * a.dpi as i32 / 72;
+        let preview = CreateFontW(
+            -px, 0, 0, 0, 400, 0, 0, 0,
+            DEFAULT_CHARSET as _, OUT_DEFAULT_PRECIS as _, CLIP_DEFAULT_PRECIS as _,
+            CLEARTYPE_QUALITY as _, (FIXED_PITCH | FF_MODERN) as _,
+            wide(&a.term_font).as_ptr(),
+        );
+        text(mem, preview, "~/project (main) $ ls 한글", &info(cy, card.bottom - scale(6)), rgb(35, 209, 139), ONE_LINE | DT_END_ELLIPSIS);
+        DeleteObject(preview as _);
+    }
+
     for (r, opt) in option_rects(rc.right, rc.bottom) {
         let hovered = o.hover == opt;
-        if opt == Opt::Close {
-            round_rect(mem, &r, scale(8), if hovered { C_CARD_HOVER } else { C_CARD }, Some(C_CARD_EDGE));
-            text(mem, a.fonts.ui, "닫기", &r, C_TEXT, DT_CENTER | ONE_LINE);
+        let button = match opt {
+            Opt::Close => Some(("닫기", a.fonts.ui, C_CARD)),
+            Opt::FontSmaller => Some(("\u{E738}", a.fonts.icons, C_ACTIVE)),
+            Opt::FontBigger => Some(("\u{E710}", a.fonts.icons, C_ACTIVE)),
+            Opt::FontPick => Some(("글꼴 변경", a.fonts.ui, C_ACTIVE)),
+            _ => None,
+        };
+        if let Some((label, font, bg)) = button {
+            round_rect(mem, &r, scale(8), if hovered { C_CARD_HOVER } else { bg }, Some(C_CARD_EDGE));
+            text(mem, font, label, &r, C_TEXT, DT_CENTER | ONE_LINE);
             continue;
         }
         let on = a.utf8_console == (opt == Opt::CpUtf8);
@@ -1722,13 +1772,17 @@ unsafe extern "system" fn options_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPA
                     let a = app();
                     a.utf8_console = option_hit(hwnd, x, y) == Opt::CpUtf8;
                     save_settings();
-                    InvalidateRect(hwnd, null(), 0);
                 }
+                Opt::FontSmaller => change_font_size(-1),
+                Opt::FontBigger => change_font_size(1),
+                Opt::FontPick => font_menu(),
                 Opt::Close => {
                     DestroyWindow(hwnd);
+                    return 0;
                 }
                 Opt::None => {}
             }
+            InvalidateRect(hwnd, null(), 0);
             return 0;
         }
         WM_KEYDOWN if wp as u16 == VK_ESCAPE => {
