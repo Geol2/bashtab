@@ -1051,6 +1051,12 @@ fn spawn_pane(profile: Profile, cwd: Option<&str>) -> Option<Pane> {
     let mut cmd = Command::new(&a.mintty);
     // started suspended so it joins the tab's job before it can spawn anything
     cmd.creation_flags(CREATE_SUSPENDED);
+    // Environment variables as Windows has them now, not as they were when
+    // bashtab started: a variable changed in System Properties or with setx
+    // shows up in the next tab without restarting bashtab.
+    if let Some(env) = fresh_env() {
+        cmd.env_clear().envs(env);
+    }
     cmd.args(["--nodaemon", "-w", "hide", "-B", "void", "-o", "SwitchShortcuts=no", "-o", "CtrlShiftShortcuts=yes"])
         .args(["-t", profile.label()]);
     if !a.term_font.is_empty() {
@@ -1093,6 +1099,46 @@ fn spawn_pane(profile: Profile, cwd: Option<&str>) -> Option<Pane> {
             message_box(&format!("mintty 실행 실패: {e}"));
             None
         }
+    }
+}
+
+/// The user's environment as a fresh logon would get it (registry user +
+/// system variables, expanded), like Explorer builds for a new program.
+fn fresh_env() -> Option<Vec<(String, String)>> {
+    use windows_sys::Win32::Security::{TOKEN_DUPLICATE, TOKEN_IMPERSONATE, TOKEN_QUERY};
+    use windows_sys::Win32::System::Environment::{CreateEnvironmentBlock, DestroyEnvironmentBlock};
+    unsafe {
+        let mut tok: HANDLE = null_mut();
+        if OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY | TOKEN_DUPLICATE | TOKEN_IMPERSONATE, &mut tok) == 0 {
+            return None;
+        }
+        let mut block: *mut core::ffi::c_void = null_mut();
+        let ok = CreateEnvironmentBlock(&mut block, tok, 0);
+        CloseHandle(tok);
+        if ok == 0 || block.is_null() {
+            return None;
+        }
+        // NAME=value entries, each ending in a NUL, then one more NUL
+        let mut out = Vec::new();
+        let mut p = block as *const u16;
+        loop {
+            let mut n = 0;
+            while *p.add(n) != 0 {
+                n += 1;
+            }
+            if n == 0 {
+                break;
+            }
+            let entry = String::from_utf16_lossy(std::slice::from_raw_parts(p, n));
+            // skip the hidden per-drive "=C:=C:\..." entries
+            if let Some((k, v)) = entry.split_once('=').filter(|(k, _)| !k.is_empty()) {
+                out.push((k.to_string(), v.to_string()));
+            }
+            p = p.add(n + 1);
+        }
+        DestroyEnvironmentBlock(block);
+        dlog(&format!("fresh env: {} vars", out.len()));
+        (!out.is_empty()).then_some(out)
     }
 }
 

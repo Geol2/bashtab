@@ -36,6 +36,7 @@ exe 하나(약 300KB)에 런타임도 필요 없습니다.
   - 우클릭: 실행 / 입력만 하기(Enter 없이) / 목록 편집
   - "편집"을 누르면 메모장으로 `commands.txt`가 열리고, 저장하면 바로 반영. 한 줄에 하나씩 `[이름] 명령` 또는 `명령`
   - 탭 바의 명령 버튼(최소화 버튼 왼쪽)으로 패널 열기/닫기
+- **환경변수 바로 반영**: 시스템 속성이나 `setx`로 환경변수를 바꾸면 bashtab을 다시 켜지 않아도 새로 여는 탭(창)부터 적용. 이미 열린 셸은 그대로라 새 탭을 열면 됨
 - 다크 탭 바, 고해상도(DPI) 대응
 
 ## 단축키
@@ -91,7 +92,7 @@ cargo build --release   # target/release/bashtab.exe
 `v*` 태그를 push하면 GitHub Actions가 exe를 빌드해 Release에 올리고, Scoop manifest(`bucket/bashtab.json`)의 버전과 해시를 갱신합니다.
 
 ```bash
-git tag v0.6.2 && git push origin v0.6.2
+git tag v0.6.3 && git push origin v0.6.3
 ```
 
 `BASHTAB_LOG=1` 환경 변수를 주고 실행하면 `%LOCALAPPDATA%\bashtab\debug.log`에 디버그 로그를 남깁니다.
