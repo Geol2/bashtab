@@ -1,5 +1,5 @@
 {
-  "version": "0.6.3",
+  "version": "0.6.4",
   "description": "Git Bash dedicated tabbed terminal for Windows (embeds mintty)",
   "homepage": "https://diary.geol2.com/bashtab/",
   "license": "MIT",
@@ -7,8 +7,8 @@
   "suggest": {
     "Git": "git"
   },
-  "url": "https://github.com/Geol2/bashtab/releases/download/v0.6.3/bashtab.exe",
-  "hash": "390ef1b95bc09109fd6930aa6bc97251b3399bcbd4a331db2f1b8a1710b167ff",
+  "url": "https://github.com/Geol2/bashtab/releases/download/v0.6.4/bashtab.exe",
+  "hash": "6472e11bae3fe2eb261c117345ac2f8ad3d16fb3657d4eb15a1040f8967cd7bd",
   "bin": "bashtab.exe",
   "shortcuts": [
     [
