@@ -290,6 +290,11 @@ struct Drag {
     start: i32,  // cursor x at press
     x: i32,      // latest cursor x
     moving: bool, // past the drag threshold
+    // The tab that was showing before the press (by its first pane's pid,
+    // since indices shift while tabs move): dragging down onto the terminal
+    // shows it again, and dropping there splits it with the dragged tab.
+    into: Option<u32>,
+    drop: Option<usize>, // pane index the dragged panes would be inserted at
 }
 
 // Single-threaded Win32 UI; the window procedure is the only user.
@@ -886,8 +891,8 @@ fn drawn_tab_rect(i: usize) -> RECT {
 }
 
 /// Follow the cursor while dragging a tab, moving it to the slot under
-/// its center.
-fn drag_tab(x: i32) {
+/// its center; below the tab bar, offer to split the tab shown before.
+fn drag_tab(x: i32, y: i32) {
     let a = app();
     let n = a.tabs.len();
     let Some(d) = a.drag.as_mut() else { return };
@@ -895,6 +900,16 @@ fn drag_tab(x: i32) {
         return; // the tab exited mid-drag; poll() already ended the drag
     }
     d.x = x;
+    if y >= bar_h() + scale(8) {
+        drag_into(x, y);
+        return;
+    }
+    if d.drop.take().is_some() {
+        // back in the tab bar: show the dragged tab again
+        drop_overlay(None);
+        a.active = d.idx;
+        layout();
+    }
     if !d.moving && (x - d.start).abs() < scale(6) {
         return;
     }
@@ -909,6 +924,107 @@ fn drag_tab(x: i32) {
         a.active = target;
     }
     refresh();
+}
+
+/// Index of the tab whose first pane is process `pid`.
+fn tab_by_pid(pid: u32) -> Option<usize> {
+    app().tabs.iter().position(|t| t.panes.first().is_some_and(|p| p.child.id() == pid))
+}
+
+/// The dragged tab is over the terminal area: show the tab it can join and
+/// where its panes would go (left or right half of the pane under the cursor).
+fn drag_into(x: i32, y: i32) {
+    let a = app();
+    let Some(d) = a.drag.as_mut() else { return };
+    let target = d.into.and_then(tab_by_pid).filter(|&t| t != d.idx);
+    let fits = |t: usize| {
+        let moving = a.tabs[d.idx].panes.len();
+        moving > 0 && a.tabs[t].panes.len() + moving <= MAX_PANES
+    };
+    let Some(t) = target.filter(|&t| fits(t)) else {
+        d.drop = None;
+        drop_overlay(None);
+        return;
+    };
+    d.moving = true;
+    if a.active != t {
+        a.active = t;
+        layout();
+        refresh();
+    }
+    let rects = pane_rects(&a.tabs[t], &term_area(), pane_gap());
+    let Some((j, r)) = rects.iter().enumerate().find(|(_, r)| inside(r, x, y)) else { return };
+    let mid = (r.left + r.right) / 2;
+    let (pos, half) = if x < mid {
+        (j, RECT { right: mid, ..*r })
+    } else {
+        (j + 1, RECT { left: mid, ..*r })
+    };
+    d.drop = Some(pos);
+    drop_overlay(Some(half));
+}
+
+/// Move the dragged tab's panes into the tab it was dropped on.
+fn drop_tab() {
+    let a = app();
+    let Some(d) = a.drag.take() else { return };
+    drop_overlay(None);
+    let (Some(pos), Some(t)) = (d.drop, d.into.and_then(tab_by_pid)) else { return };
+    if t == d.idx || d.idx >= a.tabs.len() {
+        return;
+    }
+    let moved: Vec<Pane> = a.tabs[d.idx].panes.drain(..).collect();
+    let count = moved.len();
+    let target = &mut a.tabs[t];
+    let pos = pos.min(target.panes.len());
+    for (k, p) in moved.into_iter().enumerate() {
+        target.panes.insert(pos + k, p);
+    }
+    target.focus = pos;
+    a.tabs.remove(d.idx);
+    a.active = if d.idx < t { t - 1 } else { t };
+    dlog(&format!("dropped {count} pane(s) into tab {} at {pos}", a.active));
+    layout();
+    focus_active();
+    refresh();
+}
+
+/// Translucent accent box over the terminal marking where a dropped tab
+/// goes; it has to be its own window to show above the mintty children.
+fn drop_overlay(r: Option<RECT>) {
+    static mut OVERLAY: HWND = null_mut();
+    unsafe {
+        let a = app();
+        let Some(r) = r else {
+            if !OVERLAY.is_null() {
+                ShowWindow(OVERLAY, SW_HIDE);
+            }
+            return;
+        };
+        if OVERLAY.is_null() {
+            let hinst = GetModuleHandleW(null());
+            let class = wide("BashtabDrop");
+            let wc = WNDCLASSEXW {
+                cbSize: size_of::<WNDCLASSEXW>() as u32,
+                lpfnWndProc: Some(DefWindowProcW),
+                hInstance: hinst,
+                hbrBackground: CreateSolidBrush(C_ACCENT),
+                lpszClassName: class.as_ptr(),
+                ..zeroed()
+            };
+            RegisterClassExW(&wc);
+            let ex = WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE;
+            OVERLAY = CreateWindowExW(ex, class.as_ptr(), null(), WS_POPUP, 0, 0, 0, 0, a.main, null_mut(), hinst, null());
+            if OVERLAY.is_null() {
+                return;
+            }
+            SetLayeredWindowAttributes(OVERLAY, 0, 70, LWA_ALPHA);
+        }
+        let mut tl = POINT { x: r.left, y: r.top };
+        ClientToScreen(a.main, &mut tl);
+        let flags = SWP_NOACTIVATE | SWP_SHOWWINDOW;
+        SetWindowPos(OVERLAY, HWND_TOP, tl.x, tl.y, r.right - r.left, r.bottom - r.top, flags);
+    }
 }
 
 fn close_rect(r: &RECT) -> RECT {
@@ -2815,7 +2931,7 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
         WM_MOUSEMOVE => {
             let (x, y) = mouse_xy(lp);
             if a.drag.is_some() {
-                drag_tab(x);
+                drag_tab(x, y);
                 return 0;
             }
             if let Some(s) = a.resize {
@@ -2832,6 +2948,7 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
                 focus_active();
             }
             if a.drag.take().is_some() {
+                drop_overlay(None);
                 refresh();
             }
             return 0;
@@ -2847,9 +2964,10 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
             a.pressed = h;
             match h {
                 Hit::Tab(i) => {
+                    let into = a.tabs.get(a.active).filter(|_| a.active != i).and_then(|t| t.panes.first()).map(|p| p.child.id());
                     activate(i);
                     let grab = x - tab_rect(i).left;
-                    a.drag = Some(Drag { idx: i, grab, start: x, x, moving: false });
+                    a.drag = Some(Drag { idx: i, grab, start: x, x, moving: false, into, drop: None });
                     SetCapture(hwnd);
                 }
                 Hit::Close(i) => close_tab(i),
@@ -2867,6 +2985,9 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
             return 0;
         }
         WM_LBUTTONUP => {
+            if a.drag.as_ref().is_some_and(|d| d.drop.is_some()) {
+                drop_tab();
+            }
             if a.drag.is_some() || a.resize.is_some() {
                 ReleaseCapture(); // WM_CAPTURECHANGED ends the drag
                 a.pressed = Hit::None;

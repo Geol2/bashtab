@@ -29,6 +29,7 @@ exe 하나(약 300KB)에 런타임도 필요 없습니다.
 - **화면 나누기**: 한 탭을 최대 6개 터미널로 나눠 보기 (2 = 좌우, 3 = 왼쪽 + 오른쪽 위아래, 4 = 2×2, 5, 6 = 3×2)
   - 탭 바의 분할 버튼(명령 패널 버튼 왼쪽)이나 탭 우클릭 메뉴에서 "창 하나 추가 / 선택한 창 닫기", 또는 "화면 하나로 / 2개로 / 4개로"
   - Ctrl+Shift+D로 창 하나 추가
+  - 탭을 끌어 터미널 화면 위에 놓으면, 원래 보던 탭에 그 탭이 분할 창으로 합쳐짐. 놓을 자리(창의 왼쪽/오른쪽 절반)가 주황색으로 표시됨
   - 창 사이 경계선을 드래그하면 크기 조절. "창 크기 똑같이"로 되돌리기
   - 새 창은 지금 창과 같은 셸, 같은 폴더(Git Bash)에서 시작. 선택된 창은 주황 테두리로 표시되고, 명령 패널·폴더 이동·다시 시작은 선택된 창에 적용
   - 창에서 `exit`하면 그 창만 닫히고 나머지가 자리를 채움
@@ -94,7 +95,7 @@ cargo build --release   # target/release/bashtab.exe
 `v*` 태그를 push하면 GitHub Actions가 exe를 빌드해 Release에 올리고, Scoop manifest(`bucket/bashtab.json`)의 버전과 해시를 갱신합니다.
 
 ```bash
-git tag v0.6.5 && git push origin v0.6.5
+git tag v0.6.6 && git push origin v0.6.6
 ```
 
 `BASHTAB_LOG=1` 환경 변수를 주고 실행하면 `%LOCALAPPDATA%\bashtab\debug.log`에 디버그 로그를 남깁니다.
