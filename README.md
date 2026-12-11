@@ -38,7 +38,8 @@ exe 하나(약 300KB)에 런타임도 필요 없습니다.
   - "편집"을 누르면 메모장으로 `commands.txt`가 열리고, 저장하면 바로 반영. 한 줄에 하나씩 `[이름] 명령` 또는 `명령`
   - 탭 바의 명령 버튼(최소화 버튼 왼쪽)으로 패널 열기/닫기
 - **환경변수 바로 반영**: 시스템 속성이나 `setx`로 환경변수를 바꾸면 bashtab을 다시 켜지 않아도 새로 여는 탭(창)부터 적용. 이미 열린 셸은 그대로라 새 탭을 열면 됨
-- **옵션 창** (`▾` → 옵션…): 터미널 글꼴·크기 변경(미리보기 포함), 그리고 Git Bash에서 Windows 프로그램(java, node 등) 출력 인코딩을 UTF-8(코드페이지 65001) 또는 시스템 기본(CP949) 중에서 고름
+- **상태 바**: 창 아래 얇은 줄에 CPU · 메모리 · 시스템 드라이브 사용량(막대 + 수치, 70%↑ 노랑 / 90%↑ 빨강)과 시계 표시. 1초마다 갱신, 옵션에서 끌 수 있음
+- **옵션 창** (`▾` → 옵션…): 터미널 글꼴·크기 변경(미리보기 포함), 상태 바 켜기/끄기, 그리고 Git Bash에서 Windows 프로그램(java, node 등) 출력 인코딩을 UTF-8(코드페이지 65001) 또는 시스템 기본(CP949) 중에서 고름
   - Tomcat 로그처럼 UTF-8로 찍는 한글이 `硫붾돱`처럼 깨지면 UTF-8을 선택. 새로 여는 창부터 적용되고, 열린 창은 다시 시작하면 바뀜
 - 다크 탭 바, 고해상도(DPI) 대응
 
@@ -95,7 +96,7 @@ cargo build --release   # target/release/bashtab.exe
 `v*` 태그를 push하면 GitHub Actions가 exe를 빌드해 Release에 올리고, Scoop manifest(`bucket/bashtab.json`)의 버전과 해시를 갱신합니다.
 
 ```bash
-git tag v0.6.6 && git push origin v0.6.6
+git tag v0.6.7 && git push origin v0.6.7
 ```
 
 `BASHTAB_LOG=1` 환경 변수를 주고 실행하면 `%LOCALAPPDATA%\bashtab\debug.log`에 디버그 로그를 남깁니다.

@@ -264,6 +264,8 @@ struct App {
     // programs (java, …) that print UTF-8 show up right instead of being read
     // as the system code page (949 on Korean Windows).
     utf8_console: bool,
+    status_bar: bool, // thin bar at the bottom with CPU, memory, disk, clock
+    stats: Stats,
     term_font: String, // passed to mintty as Font=; empty = mintty's own setting
     term_size: i32,    // points, mintty FontHeight=
     rc: String,
@@ -532,6 +534,7 @@ fn load_settings() {
             "font" => a.term_font = v.trim().to_string(),
             "commands_panel" => a.cmds_open = v.trim() != "0",
             "utf8_console" => a.utf8_console = v.trim() == "1",
+            "status_bar" => a.status_bar = v.trim() != "0",
             "font_size" => {
                 if let Ok(n) = v.trim().parse::<i32>() {
                     a.term_size = n.clamp(MIN_FONT_SIZE, MAX_FONT_SIZE);
@@ -545,8 +548,8 @@ fn load_settings() {
 fn save_settings() {
     let a = app();
     let text = format!(
-        "font={}\nfont_size={}\ncommands_panel={}\nutf8_console={}\n",
-        a.term_font, a.term_size, a.cmds_open as i32, a.utf8_console as i32
+        "font={}\nfont_size={}\ncommands_panel={}\nutf8_console={}\nstatus_bar={}\n",
+        a.term_font, a.term_size, a.cmds_open as i32, a.utf8_console as i32, a.status_bar as i32
     );
     let _ = std::fs::write(settings_file(), text);
 }
@@ -1072,7 +1075,21 @@ fn cmds_visible() -> bool {
 fn cmds_panel() -> RECT {
     let rc = client_rect();
     let w = scale(240).min(rc.right / 2);
-    RECT { left: rc.right - w, top: bar_h(), right: rc.right, bottom: rc.bottom }
+    RECT { left: rc.right - w, top: bar_h(), right: rc.right, bottom: body_bottom() }
+}
+
+fn status_h() -> i32 {
+    if app().status_bar { scale(22) } else { 0 }
+}
+
+/// Bottom of the area under the tab bar (the status bar is below it).
+fn body_bottom() -> i32 {
+    client_rect().bottom - status_h()
+}
+
+fn status_rect() -> RECT {
+    let rc = client_rect();
+    RECT { left: 0, top: rc.bottom - status_h(), right: rc.right, bottom: rc.bottom }
 }
 
 fn cmd_edit_rect() -> RECT {
@@ -1439,7 +1456,7 @@ fn sash_cursor(s: Sash) {
 fn term_area() -> RECT {
     let rc = client_rect();
     let right = if cmds_visible() { cmds_panel().left } else { rc.right };
-    RECT { left: 0, top: bar_h(), right, bottom: rc.bottom }
+    RECT { left: 0, top: bar_h(), right, bottom: body_bottom() }
 }
 
 fn pane_gap() -> i32 {
@@ -1666,6 +1683,7 @@ enum Opt {
     None,
     CpUtf8,
     CpSystem,
+    StatusBar,
     FontSmaller,
     FontBigger,
     FontPick,
@@ -1686,7 +1704,7 @@ fn options() -> &'static mut Options {
 }
 
 const OPT_W: i32 = 480;
-const OPT_H: i32 = 430;
+const OPT_H: i32 = 540;
 
 /// Clickable parts of the options window, in client coordinates.
 fn option_rects(w: i32, h: i32) -> Vec<(RECT, Opt)> {
@@ -1705,6 +1723,7 @@ fn option_rects(w: i32, h: i32) -> Vec<(RECT, Opt)> {
         (smaller, Opt::FontSmaller),
         (bigger, Opt::FontBigger),
         (pick, Opt::FontPick),
+        (row(scale(408)), Opt::StatusBar),
         (close, Opt::Close),
     ]
 }
@@ -1806,6 +1825,8 @@ unsafe fn paint_options(hwnd: HWND) {
         DeleteObject(preview as _);
     }
 
+    text(mem, a.fonts.bold, "상태 바", &line(scale(372), scale(24)), C_TEXT, ONE_LINE);
+
     for (r, opt) in option_rects(rc.right, rc.bottom) {
         let hovered = o.hover == opt;
         let button = match opt {
@@ -1820,18 +1841,26 @@ unsafe fn paint_options(hwnd: HWND) {
             text(mem, font, label, &r, C_TEXT, DT_CENTER | ONE_LINE);
             continue;
         }
-        let on = a.utf8_console == (opt == Opt::CpUtf8);
+        let check = opt == Opt::StatusBar; // a checkbox; the others are radios
+        let on = if check { a.status_bar } else { a.utf8_console == (opt == Opt::CpUtf8) };
         round_rect(mem, &r, scale(10), if hovered { C_CARD_HOVER } else { C_CARD }, Some(if on { C_ACCENT } else { C_CARD_EDGE }));
-        // radio
         let d = scale(16);
         let cx = r.left + scale(16);
         let cy = (r.top + r.bottom) / 2;
         let ring = RECT { left: cx, top: cy - d / 2, right: cx + d, bottom: cy + d / 2 };
-        round_rect(mem, &ring, d, C_CARD, Some(if on { C_ACCENT } else { C_DIM }));
-        if on {
-            dot(mem, cx + scale(4), cy, d - scale(8), C_ACCENT);
+        if check {
+            round_rect(mem, &ring, scale(5), if on { C_ACCENT } else { C_CARD }, Some(if on { C_ACCENT } else { C_DIM }));
+            if on {
+                text(mem, a.fonts.icons, "\u{E73E}", &ring, C_TEXT, DT_CENTER | ONE_LINE);
+            }
+        } else {
+            round_rect(mem, &ring, d, C_CARD, Some(if on { C_ACCENT } else { C_DIM }));
+            if on {
+                dot(mem, cx + scale(4), cy, d - scale(8), C_ACCENT);
+            }
         }
         let (title, sub) = match opt {
+            Opt::StatusBar => ("하단 상태 바 보이기", "CPU · 메모리 · 디스크 사용량과 시계를 창 아래 얇은 줄에 표시"),
             Opt::CpUtf8 => ("UTF-8", "코드페이지 65001. UTF-8로 찍는 Java·Tomcat·node 로그에 맞음"),
             _ => ("시스템 기본 (CP949)", "Windows 기본값. 예전 프로그램·배치 파일이 CP949로 찍을 때"),
         };
@@ -1892,6 +1921,13 @@ unsafe extern "system" fn options_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPA
                 Opt::FontSmaller => change_font_size(-1),
                 Opt::FontBigger => change_font_size(1),
                 Opt::FontPick => font_menu(),
+                Opt::StatusBar => {
+                    let a = app();
+                    a.status_bar = !a.status_bar;
+                    save_settings();
+                    layout();
+                    refresh();
+                }
                 Opt::Close => {
                     DestroyWindow(hwnd);
                     return 0;
@@ -2227,6 +2263,11 @@ fn poll() {
     let mut changed = false;
     let mut relayout = false;
     load_commands();
+    if a.status_bar && a.stats.at.is_none_or(|t| t.elapsed().as_millis() >= 1000) {
+        sample_stats();
+        let r = status_rect();
+        unsafe { InvalidateRect(a.main, &r, 0) };
+    }
 
     for p in a.tabs.iter_mut().flat_map(|t| t.panes.iter_mut()) {
         if p.hwnd.is_null() {
@@ -2474,6 +2515,127 @@ unsafe fn paint_bar(dc: HDC, rc: &RECT) {
 }
 
 /// Frequently used commands beside a terminal tab: click runs one in it.
+// ---- status bar ------------------------------------------------------------
+
+#[derive(Default)]
+struct Stats {
+    at: Option<Instant>,
+    idle: u64, // previous GetSystemTimes totals, for the CPU delta
+    total: u64,
+    cpu: Option<u32>, // percent busy since the previous sample
+    mem_used: u64,
+    mem_total: u64,
+    disk_free: u64, // system drive
+    disk_total: u64,
+}
+
+fn ft(f: &FILETIME) -> u64 {
+    (f.dwHighDateTime as u64) << 32 | f.dwLowDateTime as u64
+}
+
+fn sample_stats() {
+    use windows_sys::Win32::Storage::FileSystem::GetDiskFreeSpaceExW;
+    use windows_sys::Win32::System::SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX};
+    let st = &mut app().stats;
+    unsafe {
+        let (mut idle, mut kernel, mut user): (FILETIME, FILETIME, FILETIME) = (zeroed(), zeroed(), zeroed());
+        if GetSystemTimes(&mut idle, &mut kernel, &mut user) != 0 {
+            // kernel time includes idle time
+            let (idle, total) = (ft(&idle), ft(&kernel) + ft(&user));
+            if st.total != 0 && total > st.total {
+                let busy = (total - st.total).saturating_sub(idle - st.idle.min(idle));
+                st.cpu = Some((busy * 100 / (total - st.total)).min(100) as u32);
+            }
+            st.idle = idle;
+            st.total = total;
+        }
+        let mut m: MEMORYSTATUSEX = zeroed();
+        m.dwLength = size_of::<MEMORYSTATUSEX>() as u32;
+        if GlobalMemoryStatusEx(&mut m) != 0 {
+            st.mem_total = m.ullTotalPhys;
+            st.mem_used = m.ullTotalPhys - m.ullAvailPhys;
+        }
+        let drive = std::env::var("SystemDrive").unwrap_or_else(|_| "C:".into()) + "\\";
+        let (mut free, mut total) = (0u64, 0u64);
+        if GetDiskFreeSpaceExW(wide(&drive).as_ptr(), &mut free, &mut total, null_mut()) != 0 {
+            st.disk_free = free;
+            st.disk_total = total;
+        }
+    }
+    st.at = Some(Instant::now());
+}
+
+fn gb(b: u64) -> f64 {
+    b as f64 / (1u64 << 30) as f64
+}
+
+/// Green, then amber, then red as `pct` climbs.
+fn load_color(pct: u32) -> u32 {
+    match pct {
+        0..=69 => rgb(35, 209, 139),
+        70..=89 => rgb(240, 180, 60),
+        _ => rgb(240, 80, 70),
+    }
+}
+
+/// "label  [meter] value" items left to right, a clock on the right.
+unsafe fn paint_status(dc: HDC, r: &RECT) {
+    use windows_sys::Win32::System::SystemInformation::GetLocalTime;
+    let a = app();
+    fill(dc, r, C_BAR);
+    fill(dc, &RECT { bottom: r.top + 1, ..*r }, C_SEP);
+    let st = &a.stats;
+    let mut x = r.left + scale(12);
+    let cy = (r.top + r.bottom) / 2 + 1;
+    let width = |s: &str| {
+        let w: Vec<u16> = s.encode_utf16().collect();
+        let old = SelectObject(dc, a.fonts.small as _);
+        let mut m = RECT { left: 0, top: 0, right: 0, bottom: 0 };
+        DrawTextW(dc, w.as_ptr() as _, w.len() as i32, &mut m, DT_CALCRECT | DT_SINGLELINE | DT_NOPREFIX);
+        SelectObject(dc, old);
+        m.right - m.left
+    };
+    let mut item = |label: &str, pct: Option<u32>, value: String| {
+        let lw = width(label);
+        text(dc, a.fonts.small, label, &RECT { left: x, right: x + lw, ..*r }, C_DIM, ONE_LINE);
+        x += lw + scale(6);
+        if let Some(p) = pct {
+            let w = scale(44);
+            let bar = RECT { left: x, top: cy - scale(3), right: x + w, bottom: cy + scale(3) };
+            round_rect(dc, &bar, scale(6), C_HOVER, None);
+            let fillw = (w * p.min(100) as i32 / 100).max(if p > 0 { scale(3) } else { 0 });
+            if fillw > 0 {
+                round_rect(dc, &RECT { right: x + fillw, ..bar }, scale(6), load_color(p), None);
+            }
+            x += w + scale(6);
+        }
+        let vr = RECT { left: x, right: x + width(&value), ..*r };
+        text(dc, a.fonts.small, &value, &vr, C_TEXT, ONE_LINE);
+        x = vr.right + scale(18);
+    };
+    item("CPU", st.cpu, st.cpu.map_or("—".into(), |c| format!("{c}%")));
+    if st.mem_total > 0 {
+        let p = (st.mem_used * 100 / st.mem_total) as u32;
+        item("메모리", Some(p), format!("{:.1} / {:.1} GB", gb(st.mem_used), gb(st.mem_total)));
+    }
+    if st.disk_total > 0 {
+        let used = st.disk_total - st.disk_free;
+        let p = (used * 100 / st.disk_total) as u32;
+        let drive = std::env::var("SystemDrive").unwrap_or_else(|_| "C:".into());
+        item(&format!("디스크 {drive}"), Some(p), format!("{:.0} GB 남음", gb(st.disk_free)));
+    }
+    let mut t = zeroed();
+    GetLocalTime(&mut t);
+    let (h, ampm) = match t.wHour {
+        0 => (12, "오전"),
+        h @ 1..=11 => (h, "오전"),
+        12 => (12, "오후"),
+        h => (h - 12, "오후"),
+    };
+    let clock = RECT { left: r.right - scale(120), right: r.right - scale(12), ..*r };
+    text(dc, a.fonts.small, &format!("{ampm} {h}:{:02}", t.wMinute), &clock, C_DIM, DT_RIGHT | ONE_LINE);
+}
+
 unsafe fn paint_cmds(dc: HDC) {
     let a = app();
     let p = cmds_panel();
@@ -2693,7 +2855,10 @@ unsafe fn paint(hwnd: HWND) {
     SetBkMode(mem, TRANSPARENT as _);
 
     paint_bar(mem, &rc);
-    let body = RECT { left: 0, top: bh, right: rc.right, bottom: rc.bottom };
+    let body = RECT { left: 0, top: bh, right: rc.right, bottom: body_bottom() };
+    if a.status_bar {
+        paint_status(mem, &status_rect());
+    }
     match a.tabs.get(a.active) {
         Some(t) if t.is_home() => paint_home(mem, &body),
         Some(t) => {
@@ -3124,6 +3289,8 @@ fn main() {
             cmds_mtime: None,
             cmds_open: true,
             utf8_console: false,
+            status_bar: true,
+            stats: Stats::default(),
             term_font: String::new(),
             term_size: DEFAULT_FONT_SIZE,
             rc: rc.to_string_lossy().replace('\\', "/"),
