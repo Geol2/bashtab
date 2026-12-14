@@ -5,6 +5,8 @@
 //! into ours; the home tab is drawn by us. The system title bar is replaced
 //! by the tab strip (Chrome style).
 
+mod pdf;
+
 use std::mem::{size_of, zeroed};
 use std::os::windows::io::AsRawHandle;
 use std::os::windows::process::CommandExt;
@@ -22,6 +24,7 @@ use windows_sys::Win32::System::JobObjects::*;
 use windows_sys::Win32::System::Threading::*;
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::System::Registry::*;
+use windows_sys::Win32::UI::Controls::Dialogs::*;
 use windows_sys::Win32::UI::HiDpi::*;
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::*;
 use windows_sys::Win32::UI::Shell::*;
@@ -237,6 +240,7 @@ enum HomeItem {
     FontPick,
     FontSmaller,
     FontBigger,
+    MakePdf,
 }
 
 struct Fonts {
@@ -283,6 +287,7 @@ struct App {
     home_items: Vec<(RECT, HomeItem)>, // rebuilt on every paint of the home tab
     drag: Option<Drag>,
     resize: Option<Sash>, // pane border being dragged
+    pdf_busy: bool,       // an image-to-PDF conversion is running
 }
 
 /// A tab being dragged to a new position.
@@ -1130,7 +1135,8 @@ fn hit(x: i32, y: i32) -> Hit {
             return Hit::Sash(s);
         }
         if a.tabs.get(a.active).is_some_and(Tab::is_home) {
-            if let Some(i) = a.home_items.iter().position(|(r, _)| inside(r, x, y)) {
+            let shown = y < body_bottom(); // items cut off by the status bar
+            if let Some(i) = a.home_items.iter().position(|(r, _)| shown && inside(r, x, y)) {
                 return Hit::Home(i);
             }
         }
@@ -1951,6 +1957,120 @@ unsafe extern "system" fn options_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPA
     DefWindowProcW(hwnd, msg, wp, lp)
 }
 
+// ---- PDF from images -------------------------------------------------------
+
+const WM_PDF_DONE: u32 = WM_APP + 1;
+
+/// Result of the last conversion, handed from the worker thread.
+static PDF_RESULT: std::sync::Mutex<Option<(PathBuf, Result<usize, String>)>> = std::sync::Mutex::new(None);
+
+/// "PDF 만들기" on the home tab: pick images, then where to save.
+fn pick_images_for_pdf() {
+    let a = app();
+    if a.pdf_busy {
+        return;
+    }
+    let exts: Vec<String> = pdf::IMAGE_EXTS.iter().map(|e| format!("*.{e}")).collect();
+    let filter = wide(&format!("이미지 ({0})\0{0}\0모든 파일 (*.*)\0*.*\0", exts.join(";")));
+    let title = wide("PDF로 묶을 이미지를 고르세요 (여러 개 선택 가능)");
+    let mut buf = vec![0u16; 64 * 1024];
+    let mut ofn: OPENFILENAMEW = unsafe { zeroed() };
+    ofn.lStructSize = size_of::<OPENFILENAMEW>() as u32;
+    ofn.hwndOwner = a.main;
+    ofn.lpstrFilter = filter.as_ptr();
+    ofn.lpstrFile = buf.as_mut_ptr();
+    ofn.nMaxFile = buf.len() as u32;
+    ofn.lpstrTitle = title.as_ptr();
+    ofn.Flags = OFN_ALLOWMULTISELECT | OFN_EXPLORER | OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_HIDEREADONLY;
+    if !file_dialog(&mut ofn, false) {
+        return;
+    }
+    // one file: its full path; several: the folder, then each name
+    let parts: Vec<String> = buf.split(|&c| c == 0).take_while(|s| !s.is_empty()).map(String::from_utf16_lossy).collect();
+    let files: Vec<PathBuf> = match parts.as_slice() {
+        [] => return,
+        [one] => vec![PathBuf::from(one)],
+        [dir, names @ ..] => names.iter().map(|n| Path::new(dir).join(n)).collect(),
+    };
+    make_pdf(files);
+}
+
+/// Run an open or save dialog; false on cancel. The open dialog moves the
+/// process's current folder (which would keep that folder locked while we
+/// run), so it is put back; a full name buffer is reported, not ignored.
+fn file_dialog(ofn: &mut OPENFILENAMEW, save: bool) -> bool {
+    let cwd = std::env::current_dir().ok();
+    let ok = unsafe { if save { GetSaveFileNameW(ofn) } else { GetOpenFileNameW(ofn) } } != 0;
+    if let Some(dir) = cwd {
+        let _ = std::env::set_current_dir(dir);
+    }
+    if !ok && unsafe { CommDlgExtendedError() } == FNERR_BUFFERTOOSMALL {
+        message_box("파일을 너무 많이 골랐어요. 나눠서 골라 주세요.");
+    }
+    ok
+}
+
+/// Ask where to save, then convert `images` (sorted by name) on a worker
+/// thread; WM_PDF_DONE reports back.
+fn make_pdf(mut images: Vec<PathBuf>) {
+    let a = app();
+    if a.pdf_busy || images.is_empty() {
+        return;
+    }
+    pdf::sort_paths(&mut images);
+    let first = &images[0];
+    let dir = first.parent().map(Path::to_path_buf).unwrap_or_default();
+    let stem = first.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_else(|| "images".into());
+    let mut buf = vec![0u16; 1024];
+    let name: Vec<u16> = format!("{stem}.pdf").encode_utf16().collect();
+    buf[..name.len().min(1023)].copy_from_slice(&name[..name.len().min(1023)]);
+    let filter = wide("PDF (*.pdf)\0*.pdf\0");
+    let title = wide(&format!("PDF 저장 ({}개 이미지)", images.len()));
+    let dir_w = wide(&dir.to_string_lossy());
+    let ext = wide("pdf");
+    let mut ofn: OPENFILENAMEW = unsafe { zeroed() };
+    ofn.lStructSize = size_of::<OPENFILENAMEW>() as u32;
+    ofn.hwndOwner = a.main;
+    ofn.lpstrFilter = filter.as_ptr();
+    ofn.lpstrFile = buf.as_mut_ptr();
+    ofn.nMaxFile = buf.len() as u32;
+    ofn.lpstrInitialDir = dir_w.as_ptr();
+    ofn.lpstrTitle = title.as_ptr();
+    ofn.lpstrDefExt = ext.as_ptr();
+    ofn.Flags = OFN_EXPLORER | OFN_OVERWRITEPROMPT | OFN_PATHMUSTEXIST | OFN_HIDEREADONLY | OFN_NOCHANGEDIR;
+    if !file_dialog(&mut ofn, true) {
+        return;
+    }
+    let len = buf.iter().position(|&c| c == 0).unwrap_or(buf.len());
+    let out = PathBuf::from(String::from_utf16_lossy(&buf[..len]));
+    a.pdf_busy = true;
+    refresh();
+    let main = a.main as isize;
+    dlog(&format!("pdf: {} image(s) -> {}", images.len(), out.display()));
+    std::thread::spawn(move || {
+        let r = pdf::images_to_pdf(&images, &out);
+        *PDF_RESULT.lock().unwrap() = Some((out, r));
+        unsafe { PostMessageW(main as HWND, WM_PDF_DONE, 0, 0) };
+    });
+}
+
+fn pdf_done() {
+    let a = app();
+    a.pdf_busy = false;
+    refresh();
+    let Some((out, r)) = PDF_RESULT.lock().unwrap().take() else { return };
+    match r {
+        Ok(pages) => unsafe {
+            let msg = wide(&format!("PDF를 만들었어요 ({pages}쪽).\n{}\n\n지금 열까요?", out.display()));
+            let cap = wide("PDF 만들기");
+            if MessageBoxW(a.main, msg.as_ptr(), cap.as_ptr(), MB_YESNO | MB_ICONINFORMATION) == IDYES {
+                ShellExecuteW(a.main, wide("open").as_ptr(), wide(&out.to_string_lossy()).as_ptr(), null(), null(), SW_SHOWNORMAL);
+            }
+        },
+        Err(e) => message_box(&format!("PDF를 만들지 못했어요.\n{e}")),
+    }
+}
+
 /// Right-click menu on a favorite or recent folder.
 fn folder_menu(item: HomeItem) {
     let a = app();
@@ -2090,6 +2210,7 @@ fn home_click(i: usize) {
         HomeItem::FontPick => font_menu(),
         HomeItem::FontSmaller => change_font_size(-1),
         HomeItem::FontBigger => change_font_size(1),
+        HomeItem::MakePdf => pick_images_for_pdf(),
     }
 }
 
@@ -2720,8 +2841,28 @@ unsafe fn paint_home(dc: HDC, body: &RECT) {
         text(dc, a.fonts.mono, keys, &name, C_FAINT, DT_RIGHT | ONE_LINE);
         a.home_items.push((r, HomeItem::Profile(p.clone())));
     }
-    let rows = (profiles.len() as i32 + per_row - 1) / per_row;
+    // "PDF 만들기" sits in the same grid, after the shells
+    {
+        let i = profiles.len() as i32;
+        let (col, row) = (i % per_row, i / per_row);
+        let left = x0 + col * (cw + gap);
+        let top = y + row * (ch + gap);
+        let r = RECT { left, top, right: left + cw, bottom: top + ch };
+        let hovered = a.hover == Hit::Home(a.home_items.len());
+        round_rect(dc, &r, scale(12), if hovered { C_CARD_HOVER } else { C_CARD }, Some(C_CARD_EDGE));
+        let cy1 = top + scale(22);
+        let icon = RECT { left: left + scale(6), top: cy1 - scale(10), right: left + scale(26), bottom: cy1 + scale(10) };
+        text(dc, a.fonts.icons, "\u{EA90}", &icon, C_ACCENT, DT_CENTER | ONE_LINE);
+        let name = RECT { left: left + scale(32), top: cy1 - scale(11), right: r.right - scale(12), bottom: cy1 + scale(11) };
+        text(dc, a.fonts.bold, "PDF 만들기", &name, C_TEXT, DT_LEFT | ONE_LINE);
+        let desc = if a.pdf_busy { "만드는 중…" } else { "JPG·PNG·TIFF를 PDF 한 개로" };
+        let line2 = RECT { left: left + scale(32), top: top + scale(34), right: r.right - scale(12), bottom: top + scale(54) };
+        text(dc, a.fonts.small, desc, &line2, C_DIM, DT_LEFT | DT_END_ELLIPSIS | ONE_LINE);
+        a.home_items.push((r, HomeItem::MakePdf));
+    }
+    let rows = (profiles.len() as i32 + 1 + per_row - 1) / per_row;
     y += rows * (ch + gap) + scale(20);
+
 
     // favorite folders
     section(dc, "즐겨찾는 폴더", x0, y, colw);
@@ -2860,7 +3001,13 @@ unsafe fn paint(hwnd: HWND) {
         paint_status(mem, &status_rect());
     }
     match a.tabs.get(a.active) {
-        Some(t) if t.is_home() => paint_home(mem, &body),
+        // the home page can be taller than the window: keep it off the status bar
+        Some(t) if t.is_home() => {
+            let saved = SaveDC(mem);
+            IntersectClipRect(mem, body.left, body.top, body.right, body.bottom);
+            paint_home(mem, &body);
+            RestoreDC(mem, saved);
+        }
         Some(t) => {
             fill(mem, &body, C_TERM_BG);
             let rects = pane_rects(t, &term_area(), pane_gap());
@@ -3203,12 +3350,30 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
         WM_DROPFILES => {
             let drop = wp as HDROP;
             let n = DragQueryFileW(drop, u32::MAX, null_mut(), 0);
+            let mut paths = Vec::new();
             for i in 0..n {
                 let mut buf = [0u16; 1024];
                 let len = DragQueryFileW(drop, i, buf.as_mut_ptr(), buf.len() as u32) as usize;
-                add_favorite(&String::from_utf16_lossy(&buf[..len]));
+                paths.push(String::from_utf16_lossy(&buf[..len]));
             }
             DragFinish(drop);
+            // images become a PDF; folders become favorites (as before)
+            let images: Vec<PathBuf> = paths.iter().map(PathBuf::from).filter(|p| pdf::is_image(p) && p.is_file()).collect();
+            if !images.is_empty() && images.len() == paths.len() {
+                if a.pdf_busy {
+                    message_box("PDF를 만드는 중이에요. 끝난 다음 다시 놓아 주세요.");
+                } else {
+                    make_pdf(images);
+                }
+            } else {
+                for p in &paths {
+                    add_favorite(p);
+                }
+            }
+            return 0;
+        }
+        WM_PDF_DONE => {
+            pdf_done();
             return 0;
         }
         WM_DPICHANGED => {
@@ -3315,6 +3480,7 @@ fn main() {
             home_items: Vec::new(),
             drag: None,
             resize: None,
+            pdf_busy: false,
         }));
         app().favorites = load_favorites();
         app().recent = load_recent();
