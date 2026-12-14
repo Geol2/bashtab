@@ -79,7 +79,8 @@ mintty에서는 이런 프로그램의 출력이 보이지 않거나 Ctrl+C가 �
 
 ## 설치
 
-[Git for Windows](https://gitforwindows.org/)가 설치되어 있어야 합니다 (설치 프로그램 또는 `scoop install git`).
+[Git for Windows](https://gitforwindows.org/)가 설치되어 있어야 합니다 (설치 프로그램, `winget install Git.Git` 또는 `scoop install git`).
+Git이 없는 PC에서 bashtab을 실행하면 winget으로 바로 설치할지 물어보고, 설치가 끝나면 이어서 열립니다. 휴대용 Git(PortableGit)을 쓰면 환경 변수 `BASHTAB_GIT_DIR`에 그 폴더를 지정하세요.
 
 **Scoop (권장, SmartScreen 경고 없음)**
 
@@ -102,7 +103,7 @@ cargo build --release   # target/release/bashtab.exe
 `v*` 태그를 push하면 GitHub Actions가 exe를 빌드해 Release에 올리고, Scoop manifest(`bucket/bashtab.json`)의 버전과 해시를 갱신합니다.
 
 ```bash
-git tag v0.6.10 && git push origin v0.6.10
+git tag v0.6.11 && git push origin v0.6.11
 ```
 
 `BASHTAB_LOG=1` 환경 변수를 주고 실행하면 `%LOCALAPPDATA%\bashtab\debug.log`에 디버그 로그를 남깁니다.
