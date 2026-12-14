@@ -1962,7 +1962,16 @@ unsafe extern "system" fn options_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPA
 const WM_PDF_DONE: u32 = WM_APP + 1;
 
 /// Result of the last conversion, handed from the worker thread.
-static PDF_RESULT: std::sync::Mutex<Option<(PathBuf, Result<usize, String>)>> = std::sync::Mutex::new(None);
+static PDF_RESULT: std::sync::Mutex<Option<(PathBuf, Result<usize, String>, Vec<PathBuf>)>> = std::sync::Mutex::new(None);
+
+/// File names for a message: the first few, then how many more.
+fn name_list(paths: &[PathBuf]) -> String {
+    let mut names: Vec<String> = paths.iter().take(5).map(|p| p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()).collect();
+    if paths.len() > 5 {
+        names.push(format!("외 {}개", paths.len() - 5));
+    }
+    names.join(", ")
+}
 
 /// "PDF 만들기" on the home tab: pick images, then where to save.
 fn pick_images_for_pdf() {
@@ -1970,7 +1979,7 @@ fn pick_images_for_pdf() {
     if a.pdf_busy {
         return;
     }
-    let exts: Vec<String> = pdf::IMAGE_EXTS.iter().map(|e| format!("*.{e}")).collect();
+    let exts: Vec<String> = pdf::IMAGE_EXTS.iter().chain(&pdf::RAW_EXTS).map(|e| format!("*.{e}")).collect();
     let filter = wide(&format!("이미지 ({0})\0{0}\0모든 파일 (*.*)\0*.*\0", exts.join(";")));
     let title = wide("PDF로 묶을 이미지를 고르세요 (여러 개 선택 가능)");
     let mut buf = vec![0u16; 64 * 1024];
@@ -2010,11 +2019,17 @@ fn file_dialog(ofn: &mut OPENFILENAMEW, save: bool) -> bool {
     ok
 }
 
-/// Ask where to save, then convert `images` (sorted by name) on a worker
-/// thread; WM_PDF_DONE reports back.
-fn make_pdf(mut images: Vec<PathBuf>) {
+/// Keep the `files` that really are images (judged by their bytes, not
+/// their names), ask where to save, then convert them (sorted by name) on a
+/// worker thread; WM_PDF_DONE reports back.
+fn make_pdf(files: Vec<PathBuf>) {
     let a = app();
-    if a.pdf_busy || images.is_empty() {
+    if a.pdf_busy || files.is_empty() {
+        return;
+    }
+    let (mut images, skipped): (Vec<PathBuf>, Vec<PathBuf>) = files.into_iter().partition(|p| pdf::is_image(p));
+    if images.is_empty() {
+        message_box(&format!("이미지 파일이 아니에요.\n{}", name_list(&skipped)));
         return;
     }
     pdf::sort_paths(&mut images);
@@ -2049,7 +2064,7 @@ fn make_pdf(mut images: Vec<PathBuf>) {
     dlog(&format!("pdf: {} image(s) -> {}", images.len(), out.display()));
     std::thread::spawn(move || {
         let r = pdf::images_to_pdf(&images, &out);
-        *PDF_RESULT.lock().unwrap() = Some((out, r));
+        *PDF_RESULT.lock().unwrap() = Some((out, r, skipped));
         unsafe { PostMessageW(main as HWND, WM_PDF_DONE, 0, 0) };
     });
 }
@@ -2058,16 +2073,21 @@ fn pdf_done() {
     let a = app();
     a.pdf_busy = false;
     refresh();
-    let Some((out, r)) = PDF_RESULT.lock().unwrap().take() else { return };
+    let Some((out, r, skipped)) = PDF_RESULT.lock().unwrap().take() else { return };
+    let skipped = if skipped.is_empty() {
+        String::new()
+    } else {
+        format!("\n\n이미지가 아니라서 뺀 파일 {}개: {}", skipped.len(), name_list(&skipped))
+    };
     match r {
         Ok(pages) => unsafe {
-            let msg = wide(&format!("PDF를 만들었어요 ({pages}쪽).\n{}\n\n지금 열까요?", out.display()));
+            let msg = wide(&format!("PDF를 만들었어요 ({pages}쪽).\n{}{skipped}\n\n지금 열까요?", out.display()));
             let cap = wide("PDF 만들기");
             if MessageBoxW(a.main, msg.as_ptr(), cap.as_ptr(), MB_YESNO | MB_ICONINFORMATION) == IDYES {
                 ShellExecuteW(a.main, wide("open").as_ptr(), wide(&out.to_string_lossy()).as_ptr(), null(), null(), SW_SHOWNORMAL);
             }
         },
-        Err(e) => message_box(&format!("PDF를 만들지 못했어요.\n{e}")),
+        Err(e) => message_box(&format!("PDF를 만들지 못했어요.\n{e}{skipped}")),
     }
 }
 
@@ -2855,7 +2875,7 @@ unsafe fn paint_home(dc: HDC, body: &RECT) {
         text(dc, a.fonts.icons, "\u{EA90}", &icon, C_ACCENT, DT_CENTER | ONE_LINE);
         let name = RECT { left: left + scale(32), top: cy1 - scale(11), right: r.right - scale(12), bottom: cy1 + scale(11) };
         text(dc, a.fonts.bold, "PDF 만들기", &name, C_TEXT, DT_LEFT | ONE_LINE);
-        let desc = if a.pdf_busy { "만드는 중…" } else { "JPG·PNG·TIFF를 PDF 한 개로" };
+        let desc = if a.pdf_busy { "만드는 중…" } else { "JPG·PNG·WebP·HEIC 등을 PDF로" };
         let line2 = RECT { left: left + scale(32), top: top + scale(34), right: r.right - scale(12), bottom: top + scale(54) };
         text(dc, a.fonts.small, desc, &line2, C_DIM, DT_LEFT | DT_END_ELLIPSIS | ONE_LINE);
         a.home_items.push((r, HomeItem::MakePdf));
@@ -3357,17 +3377,17 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
                 paths.push(String::from_utf16_lossy(&buf[..len]));
             }
             DragFinish(drop);
-            // images become a PDF; folders become favorites (as before)
-            let images: Vec<PathBuf> = paths.iter().map(PathBuf::from).filter(|p| pdf::is_image(p) && p.is_file()).collect();
-            if !images.is_empty() && images.len() == paths.len() {
+            // folders become favorites (as before); files go to "PDF 만들기",
+            // which keeps the ones that really are images
+            let (folders, files): (Vec<PathBuf>, Vec<PathBuf>) = paths.iter().map(PathBuf::from).partition(|p| p.is_dir());
+            for f in &folders {
+                add_favorite(&f.to_string_lossy());
+            }
+            if !files.is_empty() {
                 if a.pdf_busy {
                     message_box("PDF를 만드는 중이에요. 끝난 다음 다시 놓아 주세요.");
                 } else {
-                    make_pdf(images);
-                }
-            } else {
-                for p in &paths {
-                    add_favorite(p);
+                    make_pdf(files);
                 }
             }
             return 0;

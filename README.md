@@ -38,7 +38,9 @@ exe 하나(약 300KB)에 런타임도 필요 없습니다.
   - "편집"을 누르면 메모장으로 `commands.txt`가 열리고, 저장하면 바로 반영. 한 줄에 하나씩 `[이름] 명령` 또는 `명령`
   - 탭 바의 명령 버튼(최소화 버튼 왼쪽)으로 패널 열기/닫기
 - **환경변수 바로 반영**: 시스템 속성이나 `setx`로 환경변수를 바꾸면 bashtab을 다시 켜지 않아도 새로 여는 탭(창)부터 적용. 이미 열린 셸은 그대로라 새 탭을 열면 됨
-- **PDF 만들기**: 홈 화면의 "PDF 만들기" 카드를 누르거나 이미지 파일을 창에 끌어다 놓으면 JPG · PNG · TIFF · BMP · GIF를 PDF 한 개로 묶음
+- **PDF 만들기**: 홈 화면의 "PDF 만들기" 카드를 누르거나 이미지 파일을 창에 끌어다 놓으면 PDF 한 개로 묶음
+  - JPG · PNG · GIF · BMP · TIFF · ICO에 더해 WebP · HEIC/HEIF · AVIF · JPEG XR · JPEG XL · DDS, 카메라 RAW(NEF · CR2 · CR3 · DNG · ARW 등)도 읽음 (WebP/HEIC/AVIF는 Windows의 이미지 확장 코덱 사용. 없으면 Microsoft Store에서 "WebP 이미지 확장", "HEIF 이미지 확장" 설치)
+  - 확장자가 아니라 파일 앞부분 바이트로 형식을 판단해서, 확장자가 틀리거나 없어도 읽고, 이미지가 아닌 파일은 빼고 알려 줌. 움직이는 이미지(GIF · WebP)는 첫 장면만 넣음
   - 이미지 하나가 A4 한 쪽(가로 사진은 가로 방향)에 맞춰 들어가고, 파일 이름 순서(scan2 → scan10)로 정렬
   - JPG는 다시 압축하지 않고 원본 그대로 넣어 화질·용량이 그대로. 여러 쪽 TIFF는 쪽마다 한 장, 휴대폰 사진은 EXIF 방향대로 세움
   - Windows에 들어 있는 GDI+로 읽어서 따로 설치할 것 없음
@@ -100,7 +102,7 @@ cargo build --release   # target/release/bashtab.exe
 `v*` 태그를 push하면 GitHub Actions가 exe를 빌드해 Release에 올리고, Scoop manifest(`bucket/bashtab.json`)의 버전과 해시를 갱신합니다.
 
 ```bash
-git tag v0.6.8 && git push origin v0.6.8
+git tag v0.6.9 && git push origin v0.6.9
 ```
 
 `BASHTAB_LOG=1` 환경 변수를 주고 실행하면 `%LOCALAPPDATA%\bashtab\debug.log`에 디버그 로그를 남깁니다.

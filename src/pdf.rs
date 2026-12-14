@@ -1,9 +1,13 @@
-//! Images (JPEG, PNG, TIFF, BMP, GIF) to one PDF, one image per A4 page.
+//! Images to one PDF, one image per A4 page.
 //!
+//! What a file is comes from its first bytes, not its extension (`sniff`).
 //! JPEGs go in as they are (DCTDecode), so they keep their quality and size.
-//! Everything else is decoded with GDI+ (built into Windows), flattened onto
-//! white and stored losslessly (FlateDecode). Multi-page TIFFs give one page
-//! per frame; camera JPEGs are turned upright from their EXIF orientation.
+//! JPEG, PNG, GIF, BMP, TIFF and ICO are decoded with GDI+; WebP, HEIC/HEIF,
+//! AVIF, JPEG XR, JPEG XL and DDS with WIC, using whatever codecs Windows
+//! has (the WebP / HEIF extensions from the Store). Decoded pixels are
+//! flattened onto white and stored losslessly (FlateDecode). Multi-page
+//! TIFFs give one page per frame; camera JPEGs are turned upright from
+//! their EXIF orientation.
 
 use std::cmp::Ordering;
 use std::path::{Path, PathBuf};
@@ -18,13 +22,147 @@ use windows_sys::Win32::Graphics::GdiPlus::{
     Status,
 };
 
-/// Extensions offered in the file picker and accepted when dropped.
-pub const IMAGE_EXTS: [&str; 7] = ["jpg", "jpeg", "png", "tif", "tiff", "bmp", "gif"];
+/// Extensions the file picker lists by default. Only a hint: what a file
+/// is is decided by `sniff`, so a misnamed or extensionless image works too.
+pub const IMAGE_EXTS: [&str; 19] = [
+    "jpg", "jpeg", "jpe", "jfif", "png", "gif", "bmp", "dib", "tif", "tiff", "webp", "heic", "heif", "avif", "ico", "jxr",
+    "wdp", "jxl", "dds",
+];
 
+/// Image formats recognised from a file's first bytes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Kind {
+    Jpeg,
+    Png,
+    Gif,
+    Bmp,
+    Tiff,
+    Ico,
+    WebP,
+    Heif,
+    Avif,
+    JpegXr,
+    JpegXl,
+    Dds,
+    /// Camera RAW (TIFF-based NEF/CR2/DNG/ARW..., or CR3): GDI+ would only
+    /// see the small preview, so these go to WIC's RAW codec.
+    Raw,
+}
+
+/// Camera RAW extensions; most are TIFF inside, which `sniff` alone can't tell.
+pub const RAW_EXTS: [&str; 36] = [
+    "3fr", "ari", "arw", "bay", "cap", "cr2", "cr3", "crw", "dcs", "dcr", "dng", "drf", "eip", "erf", "fff", "iiq", "k25", "kdc",
+    "mef", "mos", "mrw", "nef", "nrw", "orf", "ori", "pef", "ptx", "pxn", "raf", "raw", "rw2", "rwl", "sr2", "srf", "srw", "x3f",
+];
+
+impl Kind {
+    /// GDI+ reads these (and keeps EXIF orientation); WIC the rest.
+    fn gdiplus(self) -> bool {
+        matches!(self, Kind::Jpeg | Kind::Png | Kind::Gif | Kind::Bmp | Kind::Tiff | Kind::Ico)
+    }
+}
+
+/// What image format `head` (the first bytes of a file, 32 are plenty)
+/// starts like, if any.
+pub fn sniff(head: &[u8]) -> Option<Kind> {
+    let at = |i: usize, sig: &[u8]| head.get(i..i + sig.len()) == Some(sig);
+    let u32le = |i: usize| head.get(i..i + 4).map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]));
+    if at(0, &[0xFF, 0xD8, 0xFF]) {
+        Some(Kind::Jpeg)
+    } else if at(0, b"\x89PNG\r\n\x1a\n") {
+        Some(Kind::Png)
+    } else if at(0, b"GIF87a") || at(0, b"GIF89a") {
+        Some(Kind::Gif)
+    } else if at(0, b"BM") && matches!(u32le(14), Some(12 | 40 | 52 | 56 | 64 | 108 | 124)) {
+        Some(Kind::Bmp) // "BM" alone is too common; also check the DIB header size
+    } else if at(0, b"II*\0") || at(0, b"MM\0*") {
+        Some(Kind::Tiff)
+    } else if at(0, b"II\xBC") {
+        Some(Kind::JpegXr)
+    } else if at(0, &[0, 0, 1, 0]) && ico_entry_ok(head) {
+        Some(Kind::Ico)
+    } else if at(0, b"RIFF") && at(8, b"WEBP") {
+        Some(Kind::WebP)
+    } else if at(0, &[0xFF, 0x0A]) || at(0, b"\0\0\0\x0CJXL \r\n\x87\n") {
+        Some(Kind::JpegXl)
+    } else if at(0, b"DDS ") {
+        Some(Kind::Dds)
+    } else if at(4, b"ftyp") {
+        // ISO media file: the major brand, then compatible brands, say what is inside
+        let size = head.get(0..4).map(|b| u32::from_be_bytes([b[0], b[1], b[2], b[3]]) as usize).unwrap_or(0);
+        // size 1: a 64-bit size follows; size 0: the box runs to the end
+        let (start, end) = match size {
+            0 => (8, head.len()),
+            1 => (16, head.len()),
+            n => (8, n.min(head.len())),
+        };
+        let brands: Vec<&[u8]> = head.get(start..end.max(start)).unwrap_or(&[]).chunks_exact(4).enumerate().filter(|(i, _)| *i != 1).map(|(_, b)| b).collect();
+        if brands.first().is_some_and(|b| *b == b"crx ") {
+            Some(Kind::Raw) // Canon CR3
+        } else if brands.iter().any(|b| matches!(*b, b"avif" | b"avis")) {
+            Some(Kind::Avif)
+        } else if brands.iter().any(|b| matches!(*b, b"heic" | b"heix" | b"hevc" | b"hevx" | b"heim" | b"heis" | b"mif1" | b"msf1")) {
+            Some(Kind::Heif)
+        } else {
+            None // MP4, MOV, ...
+        }
+    } else {
+        None
+    }
+}
+
+/// An ICONDIR whose first entry looks real: reserved byte 0, 0 or 1 planes,
+/// a usual bit count and image data after the directory. "00 00 01 00"
+/// alone starts plenty of other binary files.
+fn ico_entry_ok(head: &[u8]) -> bool {
+    let u16le = |i: usize| head.get(i..i + 2).map(|b| u16::from_le_bytes([b[0], b[1]]));
+    let u32le = |i: usize| head.get(i..i + 4).map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]));
+    let (Some(count), Some(planes), Some(bits), Some(offset)) = (u16le(4), u16le(10), u16le(12), u32le(18)) else { return false };
+    count > 0
+        && head[9] == 0
+        && planes <= 1
+        && matches!(bits, 0 | 1 | 4 | 8 | 16 | 24 | 32)
+        && offset as u64 >= 6 + 16 * count as u64
+}
+
+/// What image `path` is, from its first bytes: Ok(None) for folders and
+/// files that are not images, Err if it could not be read.
+pub fn sniff_file(path: &Path) -> std::io::Result<Option<Kind>> {
+    use std::io::Read;
+    if std::fs::metadata(path)?.is_dir() {
+        return Ok(None);
+    }
+    let mut head = [0u8; 64];
+    let mut f = std::fs::File::open(path)?;
+    let mut n = 0;
+    while n < head.len() {
+        match f.read(&mut head[n..])? {
+            0 => break,
+            k => n += k,
+        }
+    }
+    let raw_name = path.extension().and_then(|e| e.to_str()).is_some_and(|e| RAW_EXTS.iter().any(|x| x.eq_ignore_ascii_case(e)));
+    Ok(match sniff(&head[..n]) {
+        Some(Kind::Tiff) if raw_name => Some(Kind::Raw),
+        k => k,
+    })
+}
+
+/// Whether `p` should go into the PDF: false only for folders and files
+/// known not to be images. Files that can't be read now stay in, so the
+/// conversion reports the real error, and cloud placeholders (OneDrive
+/// "online-only") are not opened here, which would download them while the
+/// window waits.
 pub fn is_image(p: &Path) -> bool {
-    p.extension()
-        .and_then(|e| e.to_str())
-        .is_some_and(|e| IMAGE_EXTS.iter().any(|x| x.eq_ignore_ascii_case(e)))
+    use std::os::windows::fs::MetadataExt;
+    const OFFLINE: u32 = 0x1000;
+    const RECALL_ON_OPEN: u32 = 0x4_0000;
+    const RECALL_ON_DATA_ACCESS: u32 = 0x40_0000;
+    match std::fs::metadata(p) {
+        Ok(m) if m.is_dir() => false,
+        Ok(m) if m.file_attributes() & (OFFLINE | RECALL_ON_OPEN | RECALL_ON_DATA_ACCESS) != 0 => true,
+        _ => !matches!(sniff_file(p), Ok(None)),
+    }
 }
 
 // ---- PDF writing (no Windows calls; unit-tested) ---------------------------
@@ -319,12 +457,7 @@ fn decode_frame(img: &Image, orientation: u16) -> Result<Page, String> {
         let (mut w, mut h) = (0u32, 0u32);
         GdipGetImageWidth(img.0, &mut w);
         GdipGetImageHeight(img.0, &mut h);
-        if w == 0 || h == 0 {
-            return Err("크기가 0인 이미지예요".into());
-        }
-        if w as u64 * h as u64 > MAX_PIXELS {
-            return Err(format!("너무 큰 이미지예요 ({w}×{h}, 최대 {}백만 화소)", MAX_PIXELS / 1_000_000));
-        }
+        check_size(w, h)?;
         let rect = Rect { X: 0, Y: 0, Width: w as i32, Height: h as i32 };
         let mut data: BitmapData = std::mem::zeroed();
         let st = GdipBitmapLockBits(img.0 as *mut GpBitmap, &rect, ImageLockModeRead as u32, PIXEL_FORMAT_32BPP_ARGB, &mut data);
@@ -334,19 +467,139 @@ fn decode_frame(img: &Image, orientation: u16) -> Result<Page, String> {
         let mut rgb = Vec::with_capacity(w as usize * h as usize * 3);
         for y in 0..h as isize {
             let row = (data.Scan0 as *const u8).offset(y * data.Stride as isize);
-            let row = std::slice::from_raw_parts(row, w as usize * 4);
-            for px in row.chunks_exact(4) {
-                // BGRA in memory; blend onto white by alpha
-                let a = px[3] as u32;
-                for c in [px[2], px[1], px[0]] {
-                    rgb.push(((c as u32 * a + 255 * (255 - a) + 127) / 255) as u8);
+            flatten_row(std::slice::from_raw_parts(row, w as usize * 4), &mut rgb);
+        }
+        GdipBitmapUnlockBits(img.0 as *mut GpBitmap, &mut data);
+        Ok(rgb_page(rgb, w, h, orientation))
+    }
+}
+
+/// One row of BGRA pixels (not premultiplied) as RGB, blended onto white.
+pub fn flatten_row(bgra: &[u8], rgb: &mut Vec<u8>) {
+    for px in bgra.chunks_exact(4) {
+        let a = px[3] as u32;
+        for c in [px[2], px[1], px[0]] {
+            rgb.push(((c as u32 * a + 255 * (255 - a) + 127) / 255) as u8);
+        }
+    }
+}
+
+/// A decoded page: turned upright, then zlib-compressed.
+fn rgb_page(rgb: Vec<u8>, w: u32, h: u32, orientation: u16) -> Page {
+    let (rgb, w, h) = if orientation == 1 { (rgb, w, h) } else { orient(&rgb, w, h, orientation) };
+    let zlib = miniz_oxide::deflate::compress_to_vec_zlib(&rgb, 6);
+    Page { width: w, height: h, data: ImageData::Flate { zlib } }
+}
+
+fn check_size(w: u32, h: u32) -> Result<(), String> {
+    if w == 0 || h == 0 {
+        return Err("크기가 0인 이미지예요".into());
+    }
+    if w as u64 * h as u64 > MAX_PIXELS {
+        return Err(format!("너무 큰 이미지예요 ({w}×{h}, 최대 {}백만 화소)", MAX_PIXELS / 1_000_000));
+    }
+    Ok(())
+}
+
+// ---- decoding with WIC (WebP, HEIC, AVIF, ...) ------------------------------
+
+mod wic {
+    use std::ffi::c_void;
+    use std::path::Path;
+    use std::ptr::{null, null_mut};
+
+    use windows_sys::core::{GUID, HRESULT};
+    use windows_sys::Win32::System::Com::{CoCreateInstance, CoInitializeEx, CoUninitialize, CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED};
+
+    const CLSID_WIC_IMAGING_FACTORY: GUID = GUID::from_u128(0xcacaf262_9370_4615_a13b_9f5539da4c0a);
+    const IID_IWIC_IMAGING_FACTORY: GUID = GUID::from_u128(0xec5ec8a9_c395_4314_9c77_54d7a935ff70);
+    const PIXEL_FORMAT_32BPP_BGRA: GUID = GUID::from_u128(0x6fddc324_4e03_4bfe_b185_3d77768dc90f);
+    const GENERIC_READ: u32 = 0x8000_0000;
+    const DECODE_METADATA_CACHE_ON_DEMAND: i32 = 0;
+
+    #[link(name = "windowscodecs")]
+    extern "system" {
+        fn WICConvertBitmapSource(dst_format: *const GUID, src: *mut c_void, dst: *mut *mut c_void) -> HRESULT;
+    }
+
+    /// A COM interface pointer, released when dropped.
+    struct Com(*mut c_void);
+
+    impl Com {
+        /// The `slot`th method of the interface's vtable.
+        unsafe fn method<F: Copy>(&self, slot: usize) -> F {
+            let vtable = *(self.0 as *const *const usize);
+            std::mem::transmute_copy(&*vtable.add(slot))
+        }
+    }
+
+    impl Drop for Com {
+        fn drop(&mut self) {
+            if !self.0.is_null() {
+                unsafe {
+                    let release: unsafe extern "system" fn(*mut c_void) -> u32 = self.method(2);
+                    release(self.0);
                 }
             }
         }
-        GdipBitmapUnlockBits(img.0 as *mut GpBitmap, &mut data);
-        let (rgb, w, h) = if orientation == 1 { (rgb, w, h) } else { orient(&rgb, w, h, orientation) };
-        let zlib = miniz_oxide::deflate::compress_to_vec_zlib(&rgb, 6);
-        Ok(Page { width: w, height: h, data: ImageData::Flate { zlib } })
+    }
+
+    /// COM for this thread for as long as the value lives.
+    struct Apartment(bool);
+
+    impl Drop for Apartment {
+        fn drop(&mut self) {
+            if self.0 {
+                unsafe { CoUninitialize() };
+            }
+        }
+    }
+
+    fn check(hr: HRESULT, what: &str) -> Result<(), String> {
+        if hr < 0 {
+            // the usual "no codec for this" error gets a hint
+            let hint = if hr as u32 == 0x88982F50 { " (이 형식을 읽는 Windows 코덱이 없어요. Microsoft Store에서 WebP / HEIF 이미지 확장을 설치해 보세요)" } else { "" };
+            return Err(format!("{what} 실패 (0x{:08X}){hint}", hr as u32));
+        }
+        Ok(())
+    }
+
+    /// The first frame of `path`, decoded to BGRA, handed to `each`. Only
+    /// the first: other WIC frames are animation frames (WebP, GIF), mipmaps
+    /// (DDS) or other icon sizes (ICO), not pages. (Multi-page TIFFs go
+    /// through GDI+.)
+    pub fn first_frame(path: &Path, each: &mut dyn FnMut(Vec<u8>, u32, u32) -> Result<(), String>) -> Result<(), String> {
+        unsafe {
+            let hr = CoInitializeEx(null(), COINIT_MULTITHREADED as u32);
+            let _apt = Apartment(hr >= 0); // S_OK / S_FALSE need balancing; a mode clash does not
+            let mut factory = Com(null_mut());
+            check(
+                CoCreateInstance(&CLSID_WIC_IMAGING_FACTORY, null_mut(), CLSCTX_INPROC_SERVER, &IID_IWIC_IMAGING_FACTORY, &mut factory.0),
+                "WIC 준비",
+            )?;
+            let name: Vec<u16> = super::wide(path);
+            let mut decoder = Com(null_mut());
+            type CreateDecoder = unsafe extern "system" fn(*mut c_void, *const u16, *const GUID, u32, i32, *mut *mut c_void) -> HRESULT;
+            let create: CreateDecoder = factory.method(3);
+            check(create(factory.0, name.as_ptr(), null(), GENERIC_READ, DECODE_METADATA_CACHE_ON_DEMAND, &mut decoder.0), "이미지 열기")?;
+            let get_frame: unsafe extern "system" fn(*mut c_void, u32, *mut *mut c_void) -> HRESULT = decoder.method(13);
+            let mut frame = Com(null_mut());
+            check(get_frame(decoder.0, 0, &mut frame.0), "쪽 읽기")?;
+            let mut bgra = Com(null_mut());
+            check(WICConvertBitmapSource(&PIXEL_FORMAT_32BPP_BGRA, frame.0, &mut bgra.0), "픽셀 변환")?;
+            let (mut w, mut h) = (0u32, 0u32);
+            let size: unsafe extern "system" fn(*mut c_void, *mut u32, *mut u32) -> HRESULT = bgra.method(3);
+            check(size(bgra.0, &mut w, &mut h), "크기 읽기")?;
+            super::check_size(w, h)?;
+            let stride = w as usize * 4;
+            let mut buf = vec![0u8; stride * h as usize];
+            type CopyPixels = unsafe extern "system" fn(*mut c_void, *const c_void, u32, u32, *mut u8) -> HRESULT;
+            let copy: CopyPixels = bgra.method(7);
+            check(copy(bgra.0, null(), stride as u32, buf.len() as u32, buf.as_mut_ptr()), "픽셀 읽기")?;
+            drop((bgra, frame));
+            each(buf, w, h)?;
+            Ok(())
+        }
     }
 }
 
@@ -354,7 +607,19 @@ fn decode_frame(img: &Image, orientation: u16) -> Result<Page, String> {
 /// unchanged when it can be, else every page of a TIFF (one frame of
 /// anything else), decoded.
 pub fn load_pages(path: &Path, each: &mut dyn FnMut(Page) -> Result<(), String>) -> Result<(), String> {
-    let img = open(path)?;
+    let kind = match sniff_file(path) {
+        Ok(Some(kind)) => kind,
+        Ok(None) => return Err(format!("이미지 파일이 아니에요: {}", path.display())),
+        Err(e) => return Err(format!("파일을 읽을 수 없어요 ({e}): {}", path.display())),
+    };
+    if !kind.gdiplus() {
+        return load_with_wic(path, each);
+    }
+    let img = match open(path) {
+        Ok(img) => img,
+        // GDI+ turned it down (an unusual variant): WIC may still read it
+        Err(e) => return load_with_wic(path, each).map_err(|_| e),
+    };
     let turn = orientation(&img);
     if turn == 1 {
         let bytes = std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
@@ -386,6 +651,19 @@ pub fn load_pages(path: &Path, each: &mut dyn FnMut(Page) -> Result<(), String>)
         each(page.map_err(fail)?)?;
     }
     Ok(())
+}
+
+fn load_with_wic(path: &Path, each: &mut dyn FnMut(Page) -> Result<(), String>) -> Result<(), String> {
+    let fail = |e: String| format!("{e}: {}", path.display());
+    wic::first_frame(path, &mut |bgra, w, h| {
+        let mut rgb = Vec::with_capacity(w as usize * h as usize * 3);
+        for row in bgra.chunks_exact(w as usize * 4) {
+            flatten_row(row, &mut rgb);
+        }
+        drop(bgra);
+        each(rgb_page(rgb, w, h, 1))
+    })
+    .map_err(|e| if e.contains(&path.display().to_string()) { e } else { fail(e) })
 }
 
 fn guid_eq(a: &windows_sys::core::GUID, b: &windows_sys::core::GUID) -> bool {
@@ -511,16 +789,150 @@ mod tests {
     }
 
     #[test]
-    fn recognizes_image_files() {
-        assert!(is_image(Path::new("C:\\x\\Photo.JPG")));
-        assert!(is_image(Path::new("scan.tiff")));
-        assert!(!is_image(Path::new("notes.txt")));
-        assert!(!is_image(Path::new("folder")));
+    fn sniffs_formats_from_their_first_bytes() {
+        let ftyp = |brands: &[&[u8; 4]]| {
+            let mut v = ((8 + 4 * brands.len() as u32 + 4).to_be_bytes()).to_vec();
+            v.extend_from_slice(b"ftyp");
+            v.extend_from_slice(brands[0]);
+            v.extend_from_slice(&[0, 0, 0, 0]); // minor version
+            for b in &brands[1..] {
+                v.extend_from_slice(*b);
+            }
+            v
+        };
+        // ICONDIR (count entries) + first ICONDIRENTRY
+        let ico = |count: u16, bits: u16, offset: u32| {
+            let mut v = vec![0, 0, 1, 0];
+            v.extend_from_slice(&count.to_le_bytes());
+            v.extend_from_slice(&[16, 16, 0, 0, 1, 0]);
+            v.extend_from_slice(&bits.to_le_bytes());
+            v.extend_from_slice(&1000u32.to_le_bytes());
+            v.extend_from_slice(&offset.to_le_bytes());
+            v
+        };
+        let mut large = 1u32.to_be_bytes().to_vec(); // 64-bit box size follows
+        large.extend_from_slice(b"ftyp");
+        large.extend_from_slice(&[0, 0, 0, 0, 0, 0, 0, 40]);
+        large.extend_from_slice(b"heic\0\0\0\0mif1");
+        let mut bmp = b"BM".to_vec();
+        bmp.extend_from_slice(&[0; 12]);
+        bmp.extend_from_slice(&40u32.to_le_bytes());
+        let cases: Vec<(Vec<u8>, Option<Kind>)> = vec![
+            (vec![0xFF, 0xD8, 0xFF, 0xE1], Some(Kind::Jpeg)),
+            (b"\x89PNG\r\n\x1a\n....".to_vec(), Some(Kind::Png)),
+            (b"GIF89a..".to_vec(), Some(Kind::Gif)),
+            (bmp, Some(Kind::Bmp)),
+            (b"BM this is just text".to_vec(), None),
+            (b"II*\0....".to_vec(), Some(Kind::Tiff)),
+            (b"MM\0*....".to_vec(), Some(Kind::Tiff)),
+            (b"II\xBC\x01".to_vec(), Some(Kind::JpegXr)),
+            (ico(1, 32, 22), Some(Kind::Ico)),
+            (ico(0, 32, 22), None),
+            (ico(1, 7, 22), None),
+            (ico(1, 32, 4), None), // data inside the directory
+            (vec![0, 0, 1, 0, 1, 0], None), // too short to tell
+            (b"RIFF\0\0\0\0WEBPVP8 ".to_vec(), Some(Kind::WebP)),
+            (b"RIFF\0\0\0\0WAVEfmt ".to_vec(), None),
+            (vec![0xFF, 0x0A, 0x00], Some(Kind::JpegXl)),
+            (b"\0\0\0\x0CJXL \r\n\x87\n".to_vec(), Some(Kind::JpegXl)),
+            (b"DDS |...".to_vec(), Some(Kind::Dds)),
+            (ftyp(&[b"heic", b"mif1", b"heic"]), Some(Kind::Heif)),
+            (ftyp(&[b"mif1", b"miaf", b"MiHB"]), Some(Kind::Heif)),
+            (ftyp(&[b"avif", b"mif1", b"miaf"]), Some(Kind::Avif)),
+            (ftyp(&[b"mif1", b"avif", b"miaf"]), Some(Kind::Avif)),
+            (ftyp(&[b"isom", b"isom", b"mp41"]), None),
+            (ftyp(&[b"qt  "]), None),
+            (ftyp(&[b"crx ", b"crx ", b"isom"]), Some(Kind::Raw)),
+            (large, Some(Kind::Heif)),
+            (b"%PDF-1.4".to_vec(), None),
+            (b"".to_vec(), None),
+        ];
+        for (bytes, want) in cases {
+            assert_eq!(sniff(&bytes), want, "{:?}", String::from_utf8_lossy(&bytes));
+        }
+    }
+
+    #[test]
+    fn recognizes_image_files_by_content_not_name() {
+        let kind = |name: &str| sniff_file(&fixture(name)).unwrap();
+        assert_eq!(kind("misnamed.jpg"), Some(Kind::Png));
+        assert_eq!(kind("no-extension"), Some(Kind::Jpeg));
+        assert_eq!(kind("image.webp"), Some(Kind::WebP));
+        assert_eq!(kind("image.avif"), Some(Kind::Avif));
+        assert_eq!(kind("not-an-image.png"), None);
+        assert!(!is_image(&fixture("not-an-image.png")));
+        assert!(!is_image(&fixture("")), "a folder");
+        // unreadable files stay in, so converting them gives the real error
+        assert!(sniff_file(&fixture("missing.png")).is_err());
+        assert!(is_image(&fixture("missing.png")));
+        let out = std::env::temp_dir().join(format!("bashtab-pdf-missing-{}.pdf", std::process::id()));
+        let err = images_to_pdf(&[fixture("missing.png")], &out).unwrap_err();
+        assert!(err.contains("파일을 읽을 수 없어요"), "{err}");
+    }
+
+    #[test]
+    fn treats_tiff_based_raw_files_as_raw() {
+        let dir = std::env::temp_dir().join(format!("bashtab-pdf-raw-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let nef = dir.join("DSC_0001.NEF");
+        std::fs::copy(fixture("two-pages.tif"), &nef).unwrap();
+        assert_eq!(sniff_file(&nef).unwrap(), Some(Kind::Raw), "TIFF bytes, RAW name");
+        assert_eq!(sniff_file(&fixture("two-pages.tif")).unwrap(), Some(Kind::Tiff));
+        assert!(!Kind::Raw.gdiplus(), "RAW goes to WIC's RAW codec");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn takes_only_the_first_frame_of_an_animation() {
+        // animated.webp: 3 frames (red, green, blue), 16x16
+        let pages = pages_of("animated.webp");
+        assert_eq!(pages.len(), 1);
+        let ImageData::Flate { zlib } = &pages[0].data else { panic!("decoded") };
+        let rgb = miniz_oxide::inflate::decompress_to_vec_zlib(zlib).unwrap();
+        assert_eq!(&rgb[..3], &[255, 0, 0], "first frame");
+    }
+
+    #[test]
+    fn reads_misnamed_and_extensionless_images() {
+        let png = pages_of("misnamed.jpg");
+        assert!(matches!(png[0].data, ImageData::Flate { .. }), "decoded as the PNG it is");
+        assert_eq!((png[0].width, png[0].height), (12, 8));
+        let jpg = pages_of("no-extension");
+        assert!(matches!(jpg[0].data, ImageData::Jpeg { .. }), "embedded as the JPEG it is");
+    }
+
+    #[test]
+    fn reads_webp_with_transparency_through_wic() {
+        let pages = pages_of("image.webp");
+        assert_eq!((pages[0].width, pages[0].height), (30, 20));
+        let ImageData::Flate { zlib } = &pages[0].data else { panic!("decoded") };
+        let rgb = miniz_oxide::inflate::decompress_to_vec_zlib(zlib).unwrap();
+        assert_eq!(&rgb[..3], &[255, 255, 255], "transparent left part is white");
+        assert_eq!(&rgb[29 * 3..30 * 3], &[200, 30, 30], "opaque right part keeps its color");
+    }
+
+    #[test]
+    fn reads_avif_through_wic() {
+        let pages = pages_of("image.avif");
+        assert_eq!((pages[0].width, pages[0].height), (20, 30));
+        let ImageData::Flate { zlib } = &pages[0].data else { panic!("decoded") };
+        let rgb = miniz_oxide::inflate::decompress_to_vec_zlib(zlib).unwrap();
+        let near = |a: u8, b: u8| a.abs_diff(b) <= 12; // lossy
+        assert!(near(rgb[0], 20) && near(rgb[1], 120) && near(rgb[2], 220), "{:?}", &rgb[..3]);
+    }
+
+    #[test]
+    fn refuses_files_that_are_not_images() {
+        let out = std::env::temp_dir().join(format!("bashtab-pdf-notimg-{}.pdf", std::process::id()));
+        let err = images_to_pdf(&[fixture("not-an-image.png")], &out).unwrap_err();
+        assert!(err.contains("이미지 파일이 아니에요"), "{err}");
+        assert!(!out.exists());
     }
 
     #[test]
     fn converts_real_files() {
         let files = ["photo.jpg", "alpha.png", "two-pages.tif", "rotated.jpg"].map(fixture);
+        // (WebP / AVIF are covered on their own: they need Windows' codecs)
         let out = std::env::temp_dir().join(format!("bashtab-pdf-test-{}.pdf", std::process::id()));
         let pages = images_to_pdf(&files, &out).expect("convert");
         assert_eq!(pages, 1 + 1 + 2 + 1);
@@ -599,8 +1011,9 @@ mod tests {
 
     #[test]
     fn reports_unreadable_files() {
-        let bad = std::env::temp_dir().join(format!("bashtab-not-an-image-{}.png", std::process::id()));
-        std::fs::write(&bad, b"not an image").unwrap();
+        // a PNG signature with nothing after it: looks like an image, cannot be read
+        let bad = std::env::temp_dir().join(format!("bashtab-broken-{}.png", std::process::id()));
+        std::fs::write(&bad, b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR").unwrap();
         let err = images_to_pdf(&[bad.clone()], &bad.with_extension("pdf")).unwrap_err();
         let _ = std::fs::remove_file(&bad);
         assert!(err.contains("읽을 수 없어요"), "{err}");
