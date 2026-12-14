@@ -4,7 +4,7 @@ Git Bash 전용 탭 터미널 (Windows).
 
 Git for Windows에 들어 있는 **진짜 mintty 창**을 탭 안에 그대로 끼워 넣습니다.
 터미널을 새로 구현하지 않기 때문에 글꼴·색·`~/.minttyrc` 설정이 평소 Git Bash와 똑같고,
-exe 하나(약 300KB)에 런타임도 필요 없습니다.
+exe 하나(약 600KB)에 런타임도 필요 없습니다.
 
 ## 특징
 
@@ -102,7 +102,7 @@ cargo build --release   # target/release/bashtab.exe
 `v*` 태그를 push하면 GitHub Actions가 exe를 빌드해 Release에 올리고, Scoop manifest(`bucket/bashtab.json`)의 버전과 해시를 갱신합니다.
 
 ```bash
-git tag v0.6.9 && git push origin v0.6.9
+git tag v0.6.10 && git push origin v0.6.10
 ```
 
 `BASHTAB_LOG=1` 환경 변수를 주고 실행하면 `%LOCALAPPDATA%\bashtab\debug.log`에 디버그 로그를 남깁니다.

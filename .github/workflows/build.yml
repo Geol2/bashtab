@@ -18,6 +18,15 @@ jobs:
       - name: Build
         run: cargo build --release --locked
 
+      # The exe must run without the Visual C++ Redistributable
+      # (.cargo/config.toml links the C runtime statically).
+      - name: Check for no VC++ runtime DLLs
+        shell: bash
+        run: |
+          if grep -aqiE 'vcruntime[0-9]*\.dll|api-ms-win-crt-|msvcp[0-9]*\.dll' target/release/bashtab.exe; then
+            echo "bashtab.exe needs the VC++ runtime DLLs" >&2; exit 1
+          fi
+
       - uses: actions/upload-artifact@v4
         with:
           name: bashtab
