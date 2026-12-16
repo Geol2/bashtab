@@ -5,6 +5,7 @@
 //! into ours; the home tab is drawn by us. The system title bar is replaced
 //! by the tab strip (Chrome style).
 
+mod convert;
 mod pdf;
 
 use std::mem::{size_of, zeroed};
@@ -57,6 +58,7 @@ const MENU_PANE_ADD: usize = 15;
 const MENU_PANE_CLOSE: usize = 16;
 const MENU_PANE_EVEN: usize = 17;
 const MENU_OPTIONS: usize = 18;
+const MENU_CONVERT: usize = 19; // MENU_CONVERT + index into Tool::ALL
 const HK_PANE_ADD: i32 = 6;
 const MAX_PANES: usize = 6;
 const MENU_FONT: usize = 1000; // MENU_FONT + font index
@@ -240,7 +242,7 @@ enum HomeItem {
     FontPick,
     FontSmaller,
     FontBigger,
-    MakePdf,
+    Convert(Tool),
 }
 
 struct Fonts {
@@ -287,7 +289,7 @@ struct App {
     home_items: Vec<(RECT, HomeItem)>, // rebuilt on every paint of the home tab
     drag: Option<Drag>,
     resize: Option<Sash>, // pane border being dragged
-    pdf_busy: bool,       // an image-to-PDF conversion is running
+    converting: Option<Tool>, // the image conversion running (one at a time)
 }
 
 /// A tab being dragged to a new position.
@@ -930,26 +932,43 @@ fn update_recent() {
 }
 
 fn pick_folder() {
+    if let Some(dir) = browse_folder("즐겨찾기에 추가할 폴더를 고르세요", None) {
+        add_favorite(&dir);
+    }
+}
+
+/// The folder picker, starting at `initial` if given; None on cancel.
+fn browse_folder(title: &str, initial: Option<&Path>) -> Option<String> {
+    /// Selects the folder in `data` (a NUL-terminated UTF-16 path) once the
+    /// dialog is up.
+    unsafe extern "system" fn start_at(hwnd: HWND, msg: u32, _: LPARAM, data: LPARAM) -> i32 {
+        if msg == BFFM_INITIALIZED && data != 0 {
+            SendMessageW(hwnd, BFFM_SETSELECTIONW, 1, data);
+        }
+        0
+    }
     unsafe {
         let mut name = [0u16; 260];
-        let title = wide("즐겨찾기에 추가할 폴더를 고르세요");
+        let title = wide(title);
+        let start = initial.map(|p| wide(&p.to_string_lossy()));
         let bi = BROWSEINFOW {
             hwndOwner: app().main,
             pszDisplayName: name.as_mut_ptr(),
             lpszTitle: title.as_ptr(),
             ulFlags: BIF_RETURNONLYFSDIRS | BIF_NEWDIALOGSTYLE,
+            lpfn: Some(start_at),
+            lParam: start.as_ref().map_or(0, |s| s.as_ptr() as LPARAM),
             ..zeroed()
         };
         let pidl = SHBrowseForFolderW(&bi);
         if pidl.is_null() {
-            return;
+            return None;
         }
         let mut buf = [0u16; 1024];
-        if SHGetPathFromIDListW(pidl, buf.as_mut_ptr()) != 0 {
-            let end = buf.iter().position(|&c| c == 0).unwrap_or(0);
-            add_favorite(&String::from_utf16_lossy(&buf[..end]));
-        }
+        let ok = SHGetPathFromIDListW(pidl, buf.as_mut_ptr()) != 0;
         CoTaskMemFree(pidl as _);
+        let end = buf.iter().position(|&c| c == 0).unwrap_or(0);
+        (ok && end > 0).then(|| String::from_utf16_lossy(&buf[..end]))
     }
 }
 
@@ -2092,12 +2111,49 @@ unsafe extern "system" fn options_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPA
     DefWindowProcW(hwnd, msg, wp, lp)
 }
 
-// ---- PDF from images -------------------------------------------------------
+// ---- image conversions: PDF, TIFF, JPG ------------------------------------
 
-const WM_PDF_DONE: u32 = WM_APP + 1;
+const WM_CONVERT_DONE: u32 = WM_APP + 1;
 
-/// Result of the last conversion, handed from the worker thread.
-static PDF_RESULT: std::sync::Mutex<Option<(PathBuf, Result<usize, String>, Vec<PathBuf>)>> = std::sync::Mutex::new(None);
+/// The image tools on the home tab (and the drop menu).
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum Tool {
+    Pdf,
+    Tiff,
+    Jpg,
+}
+
+impl Tool {
+    const ALL: [Tool; 3] = [Tool::Pdf, Tool::Tiff, Tool::Jpg];
+
+    /// Card title and message box caption.
+    fn title(self) -> &'static str {
+        match self {
+            Tool::Pdf => "PDF 만들기",
+            Tool::Tiff => "TIFF 만들기",
+            Tool::Jpg => "JPG로 바꾸기",
+        }
+    }
+
+    fn format(self) -> &'static str {
+        match self {
+            Tool::Pdf => "PDF",
+            Tool::Tiff => "TIFF",
+            Tool::Jpg => "JPG",
+        }
+    }
+}
+
+/// What a finished conversion hands back from its worker thread.
+struct Done {
+    tool: Tool,
+    out: PathBuf,                  // the file made, or the JPG folder
+    result: Result<usize, String>, // pages (PDF, TIFF) or files (JPG) made
+    skipped: Vec<PathBuf>,         // not images
+    already_jpeg: Vec<PathBuf>,    // left out of JPG로 바꾸기
+}
+
+static CONVERT_RESULT: std::sync::Mutex<Option<Done>> = std::sync::Mutex::new(None);
 
 /// File names for a message: the first few, then how many more.
 fn name_list(paths: &[PathBuf]) -> String {
@@ -2108,15 +2164,28 @@ fn name_list(paths: &[PathBuf]) -> String {
     names.join(", ")
 }
 
-/// "PDF 만들기" on the home tab: pick images, then where to save.
-fn pick_images_for_pdf() {
+fn busy_message(tool: Tool) -> String {
+    let doing = match tool {
+        Tool::Jpg => "JPG로 바꾸는".to_string(),
+        _ => format!("{}를 만드는", tool.format()),
+    };
+    format!("{doing} 중이에요. 끝난 다음 다시 해 주세요.")
+}
+
+/// An image card on the home tab: pick images, then hand them to `tool`.
+fn pick_images(tool: Tool) {
     let a = app();
-    if a.pdf_busy {
+    if let Some(running) = a.converting {
+        message_box(&busy_message(running));
         return;
     }
     let exts: Vec<String> = pdf::IMAGE_EXTS.iter().chain(&pdf::RAW_EXTS).map(|e| format!("*.{e}")).collect();
     let filter = wide(&format!("이미지 ({0})\0{0}\0모든 파일 (*.*)\0*.*\0", exts.join(";")));
-    let title = wide("PDF로 묶을 이미지를 고르세요 (여러 개 선택 가능)");
+    let title = wide(match tool {
+        Tool::Pdf => "PDF로 묶을 이미지를 고르세요 (여러 개 선택 가능)",
+        Tool::Tiff => "TIFF 한 파일로 묶을 이미지를 고르세요 (여러 개 선택 가능)",
+        Tool::Jpg => "JPG로 바꿀 이미지를 고르세요 (여러 개 선택 가능)",
+    });
     let mut buf = vec![0u16; 64 * 1024];
     let mut ofn: OPENFILENAMEW = unsafe { zeroed() };
     ofn.lStructSize = size_of::<OPENFILENAMEW>() as u32;
@@ -2136,7 +2205,9 @@ fn pick_images_for_pdf() {
         [one] => vec![PathBuf::from(one)],
         [dir, names @ ..] => names.iter().map(|n| Path::new(dir).join(n)).collect(),
     };
-    make_pdf(files);
+    if let Some((images, skipped)) = images_of(files) {
+        convert(tool, images, skipped);
+    }
 }
 
 /// Run an open or save dialog; false on cancel. The open dialog moves the
@@ -2154,33 +2225,52 @@ fn file_dialog(ofn: &mut OPENFILENAMEW, save: bool) -> bool {
     ok
 }
 
-/// Keep the `files` that really are images (judged by their bytes, not
-/// their names), ask where to save, then convert them (sorted by name) on a
-/// worker thread; WM_PDF_DONE reports back.
-fn make_pdf(files: Vec<PathBuf>) {
-    let a = app();
-    if a.pdf_busy || files.is_empty() {
-        return;
+/// The `files` that really are images (judged by their bytes, not their
+/// names), and the rest; None, after saying so, if none are.
+fn images_of(files: Vec<PathBuf>) -> Option<(Vec<PathBuf>, Vec<PathBuf>)> {
+    if files.is_empty() {
+        return None;
     }
-    let (mut images, skipped): (Vec<PathBuf>, Vec<PathBuf>) = files.into_iter().partition(|p| pdf::is_image(p));
+    let (images, skipped): (Vec<PathBuf>, Vec<PathBuf>) = files.into_iter().partition(|p| pdf::is_image(p));
     if images.is_empty() {
         message_box(&format!("이미지 파일이 아니에요.\n{}", name_list(&skipped)));
-        return;
+        return None;
     }
-    pdf::sort_paths(&mut images);
+    Some((images, skipped))
+}
+
+/// The suggested name for a PDF or TIFF of `images` (sorted): the first
+/// one's, with `ext`. A TIFF named like an input gets "_합본" so the
+/// suggestion never points at one of the files being read.
+fn default_name(images: &[PathBuf], ext: &str) -> String {
     let first = &images[0];
-    let dir = first.parent().map(Path::to_path_buf).unwrap_or_default();
     let stem = first.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_else(|| "images".into());
+    let name = format!("{stem}.{ext}");
+    let same = first.with_file_name(&name).to_string_lossy().to_lowercase();
+    if images.iter().any(|p| p.to_string_lossy().to_lowercase() == same) {
+        format!("{stem}_합본.{ext}")
+    } else {
+        name
+    }
+}
+
+/// Ask where to save the PDF or TIFF of `images`; None on cancel.
+fn ask_save_path(tool: Tool, images: &[PathBuf]) -> Option<PathBuf> {
+    let (ext, filter) = match tool {
+        Tool::Tiff => ("tif", "TIFF (*.tif;*.tiff)\0*.tif;*.tiff\0"),
+        _ => ("pdf", "PDF (*.pdf)\0*.pdf\0"),
+    };
+    let dir = images[0].parent().map(Path::to_path_buf).unwrap_or_default();
     let mut buf = vec![0u16; 1024];
-    let name: Vec<u16> = format!("{stem}.pdf").encode_utf16().collect();
+    let name: Vec<u16> = default_name(images, ext).encode_utf16().collect();
     buf[..name.len().min(1023)].copy_from_slice(&name[..name.len().min(1023)]);
-    let filter = wide("PDF (*.pdf)\0*.pdf\0");
-    let title = wide(&format!("PDF 저장 ({}개 이미지)", images.len()));
+    let filter = wide(filter);
+    let title = wide(&format!("{} 저장 ({}개 이미지)", tool.format(), images.len()));
     let dir_w = wide(&dir.to_string_lossy());
-    let ext = wide("pdf");
+    let ext = wide(ext);
     let mut ofn: OPENFILENAMEW = unsafe { zeroed() };
     ofn.lStructSize = size_of::<OPENFILENAMEW>() as u32;
-    ofn.hwndOwner = a.main;
+    ofn.hwndOwner = app().main;
     ofn.lpstrFilter = filter.as_ptr();
     ofn.lpstrFile = buf.as_mut_ptr();
     ofn.nMaxFile = buf.len() as u32;
@@ -2189,40 +2279,77 @@ fn make_pdf(files: Vec<PathBuf>) {
     ofn.lpstrDefExt = ext.as_ptr();
     ofn.Flags = OFN_EXPLORER | OFN_OVERWRITEPROMPT | OFN_PATHMUSTEXIST | OFN_HIDEREADONLY | OFN_NOCHANGEDIR;
     if !file_dialog(&mut ofn, true) {
-        return;
+        return None;
     }
     let len = buf.iter().position(|&c| c == 0).unwrap_or(buf.len());
-    let out = PathBuf::from(String::from_utf16_lossy(&buf[..len]));
-    a.pdf_busy = true;
+    Some(PathBuf::from(String::from_utf16_lossy(&buf[..len])))
+}
+
+/// Sort `images` by name, ask where the result goes (a file for PDF and
+/// TIFF, a folder for JPG), then convert on a worker thread;
+/// WM_CONVERT_DONE reports back. `skipped` (not images) are only reported.
+fn convert(tool: Tool, mut images: Vec<PathBuf>, skipped: Vec<PathBuf>) {
+    let a = app();
+    if a.converting.is_some() || images.is_empty() {
+        return;
+    }
+    pdf::sort_paths(&mut images);
+    let out = match tool {
+        Tool::Pdf | Tool::Tiff => ask_save_path(tool, &images),
+        Tool::Jpg => browse_folder("JPG를 저장할 폴더를 고르세요", images[0].parent()).map(PathBuf::from),
+    };
+    let Some(out) = out else { return };
+    a.converting = Some(tool);
     refresh();
     let main = a.main as isize;
-    dlog(&format!("pdf: {} image(s) -> {}", images.len(), out.display()));
+    dlog(&format!("{tool:?}: {} image(s) -> {}", images.len(), out.display()));
     std::thread::spawn(move || {
-        let r = pdf::images_to_pdf(&images, &out);
-        *PDF_RESULT.lock().unwrap() = Some((out, r, skipped));
-        unsafe { PostMessageW(main as HWND, WM_PDF_DONE, 0, 0) };
+        let (result, already_jpeg) = match tool {
+            Tool::Pdf => (pdf::images_to_pdf(&images, &out), Vec::new()),
+            Tool::Tiff => (convert::images_to_tiff(&images, &out), Vec::new()),
+            Tool::Jpg => match convert::images_to_jpgs(&images, &out) {
+                Ok(r) => (Ok(r.made.len()), r.already_jpeg),
+                Err(e) => (Err(e), Vec::new()),
+            },
+        };
+        *CONVERT_RESULT.lock().unwrap() = Some(Done { tool, out, result, skipped, already_jpeg });
+        unsafe { PostMessageW(main as HWND, WM_CONVERT_DONE, 0, 0) };
     });
 }
 
-fn pdf_done() {
+fn convert_done() {
     let a = app();
-    a.pdf_busy = false;
+    a.converting = None;
     refresh();
-    let Some((out, r, skipped)) = PDF_RESULT.lock().unwrap().take() else { return };
-    let skipped = if skipped.is_empty() {
-        String::new()
-    } else {
-        format!("\n\n이미지가 아니라서 뺀 파일 {}개: {}", skipped.len(), name_list(&skipped))
+    let Some(Done { tool, out, result, skipped, already_jpeg }) = CONVERT_RESULT.lock().unwrap().take() else { return };
+    let mut notes = String::new();
+    if !skipped.is_empty() {
+        notes += &format!("\n\n이미지가 아니라서 뺀 파일 {}개: {}", skipped.len(), name_list(&skipped));
+    }
+    if !already_jpeg.is_empty() {
+        notes += &format!("\n\n이미 JPG라서 뺀 파일 {}개: {}", already_jpeg.len(), name_list(&already_jpeg));
+    }
+    let ask = |msg: String, flags: MESSAGEBOX_STYLE| unsafe {
+        MessageBoxW(a.main, wide(&msg).as_ptr(), wide(tool.title()).as_ptr(), flags | MB_ICONINFORMATION) == IDYES
     };
-    match r {
-        Ok(pages) => unsafe {
-            let msg = wide(&format!("PDF를 만들었어요 ({pages}쪽).\n{}{skipped}\n\n지금 열까요?", out.display()));
-            let cap = wide("PDF 만들기");
-            if MessageBoxW(a.main, msg.as_ptr(), cap.as_ptr(), MB_YESNO | MB_ICONINFORMATION) == IDYES {
-                ShellExecuteW(a.main, wide("open").as_ptr(), wide(&out.to_string_lossy()).as_ptr(), null(), null(), SW_SHOWNORMAL);
+    let open = |p: &Path| unsafe {
+        ShellExecuteW(a.main, wide("open").as_ptr(), wide(&p.to_string_lossy()).as_ptr(), null(), null(), SW_SHOWNORMAL);
+    };
+    match (tool, result) {
+        (_, Err(e)) => message_box(&format!("{}를 만들지 못했어요.\n{e}{notes}", tool.format())),
+        (Tool::Jpg, Ok(0)) => {
+            ask(format!("JPG로 바꿀 이미지가 없어요.{notes}"), MB_OK);
+        }
+        (Tool::Jpg, Ok(n)) => {
+            if ask(format!("JPG {n}개를 만들었어요.\n{}{notes}\n\n폴더를 열까요?", out.display()), MB_YESNO) {
+                open(&out);
             }
-        },
-        Err(e) => message_box(&format!("PDF를 만들지 못했어요.\n{e}{skipped}")),
+        }
+        (_, Ok(pages)) => {
+            if ask(format!("{}를 만들었어요 ({pages}쪽).\n{}{notes}\n\n지금 열까요?", tool.format(), out.display()), MB_YESNO) {
+                open(&out);
+            }
+        }
     }
 }
 
@@ -2365,7 +2492,7 @@ fn home_click(i: usize) {
         HomeItem::FontPick => font_menu(),
         HomeItem::FontSmaller => change_font_size(-1),
         HomeItem::FontBigger => change_font_size(1),
-        HomeItem::MakePdf => pick_images_for_pdf(),
+        HomeItem::Convert(t) => pick_images(t),
     }
 }
 
@@ -2996,9 +3123,9 @@ unsafe fn paint_home(dc: HDC, body: &RECT) {
         text(dc, a.fonts.mono, keys, &name, C_FAINT, DT_RIGHT | ONE_LINE);
         a.home_items.push((r, HomeItem::Profile(p.clone())));
     }
-    // "PDF 만들기" sits in the same grid, after the shells
-    {
-        let i = profiles.len() as i32;
+    // the image tools sit in the same grid, after the shells
+    for (k, tool) in Tool::ALL.into_iter().enumerate() {
+        let i = (profiles.len() + k) as i32;
         let (col, row) = (i % per_row, i / per_row);
         let left = x0 + col * (cw + gap);
         let top = y + row * (ch + gap);
@@ -3007,15 +3134,25 @@ unsafe fn paint_home(dc: HDC, body: &RECT) {
         round_rect(dc, &r, scale(12), if hovered { C_CARD_HOVER } else { C_CARD }, Some(C_CARD_EDGE));
         let cy1 = top + scale(22);
         let icon = RECT { left: left + scale(6), top: cy1 - scale(10), right: left + scale(26), bottom: cy1 + scale(10) };
-        text(dc, a.fonts.icons, "\u{EA90}", &icon, C_ACCENT, DT_CENTER | ONE_LINE);
+        let (glyph, desc) = match tool {
+            Tool::Pdf => ("\u{EA90}", "JPG·PNG·WebP·HEIC 등을 PDF로"),
+            Tool::Tiff => ("\u{E8C8}", "여러 장을 TIFF 한 파일로"),
+            Tool::Jpg => ("\u{EB9F}", "이미지를 JPG로 (TIFF는 쪽마다)"),
+        };
+        text(dc, a.fonts.icons, glyph, &icon, C_ACCENT, DT_CENTER | ONE_LINE);
         let name = RECT { left: left + scale(32), top: cy1 - scale(11), right: r.right - scale(12), bottom: cy1 + scale(11) };
-        text(dc, a.fonts.bold, "PDF 만들기", &name, C_TEXT, DT_LEFT | ONE_LINE);
-        let desc = if a.pdf_busy { "만드는 중…" } else { "JPG·PNG·WebP·HEIC 등을 PDF로" };
+        text(dc, a.fonts.bold, tool.title(), &name, C_TEXT, DT_LEFT | ONE_LINE);
+        let desc = match a.converting {
+            Some(t) if t == tool && t == Tool::Jpg => "바꾸는 중…",
+            Some(t) if t == tool => "만드는 중…",
+            _ => desc,
+        };
         let line2 = RECT { left: left + scale(32), top: top + scale(34), right: r.right - scale(12), bottom: top + scale(54) };
         text(dc, a.fonts.small, desc, &line2, C_DIM, DT_LEFT | DT_END_ELLIPSIS | ONE_LINE);
-        a.home_items.push((r, HomeItem::MakePdf));
+        a.home_items.push((r, HomeItem::Convert(tool)));
     }
-    let rows = (profiles.len() as i32 + 1 + per_row - 1) / per_row;
+    let cards = (profiles.len() + Tool::ALL.len()) as i32;
+    let rows = (cards + per_row - 1) / per_row;
     y += rows * (ch + gap) + scale(20);
 
 
@@ -3512,23 +3649,34 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
                 paths.push(String::from_utf16_lossy(&buf[..len]));
             }
             DragFinish(drop);
-            // folders become favorites (as before); files go to "PDF 만들기",
-            // which keeps the ones that really are images
+            // folders become favorites (as before); image files get a menu
+            // of the image tools
             let (folders, files): (Vec<PathBuf>, Vec<PathBuf>) = paths.iter().map(PathBuf::from).partition(|p| p.is_dir());
             for f in &folders {
                 add_favorite(&f.to_string_lossy());
             }
             if !files.is_empty() {
-                if a.pdf_busy {
-                    message_box("PDF를 만드는 중이에요. 끝난 다음 다시 놓아 주세요.");
-                } else {
-                    make_pdf(files);
+                if let Some(t) = a.converting {
+                    message_box(&busy_message(t));
+                } else if let Some((images, skipped)) = images_of(files) {
+                    let items: Vec<(usize, String)> = Tool::ALL
+                        .iter()
+                        .enumerate()
+                        .map(|(k, t)| (MENU_CONVERT + k, if *t == Tool::Tiff { "TIFF 만들기 (한 파일로)".into() } else { t.title().into() }))
+                        .collect();
+                    let mut pt: POINT = zeroed();
+                    GetCursorPos(&mut pt);
+                    SetForegroundWindow(hwnd); // so the menu closes when clicking elsewhere
+                    let cmd = popup(&items, pt);
+                    if let Some(t) = cmd.checked_sub(MENU_CONVERT).and_then(|k| Tool::ALL.get(k)) {
+                        convert(*t, images, skipped);
+                    }
                 }
             }
             return 0;
         }
-        WM_PDF_DONE => {
-            pdf_done();
+        WM_CONVERT_DONE => {
+            convert_done();
             return 0;
         }
         WM_DPICHANGED => {
@@ -3625,7 +3773,7 @@ fn main() {
             home_items: Vec::new(),
             drag: None,
             resize: None,
-            pdf_busy: false,
+            converting: None,
         }));
         app().favorites = load_favorites();
         app().recent = load_recent();
@@ -3702,6 +3850,23 @@ mod tests {
     fn installs_git_with_winget_without_agreeing_for_the_user() {
         assert_eq!(WINGET_GIT.join(" "), "install --id Git.Git -e --source winget");
         assert!(!WINGET_GIT.iter().any(|a| a.starts_with("--accept")));
+    }
+
+    #[test]
+    fn suggests_a_tiff_name_that_is_not_an_input() {
+        let paths = |names: &[&str]| names.iter().map(|n| Path::new(r"C:\scans").join(n)).collect::<Vec<_>>();
+        assert_eq!(default_name(&paths(&["a.jpg", "b.jpg"]), "tif"), "a.tif");
+        assert_eq!(default_name(&paths(&["a.tif", "b.tif"]), "tif"), "a_합본.tif");
+        assert_eq!(default_name(&paths(&["A.TIF", "b.tif"]), "tif"), "A_합본.tif", "case-insensitive, like Windows");
+        assert_eq!(default_name(&paths(&["a.png", "a.tif"]), "tif"), "a_합본.tif", "any input, not just the first");
+        assert_eq!(default_name(&paths(&["a.tif"]), "pdf"), "a.pdf");
+    }
+
+    #[test]
+    fn says_which_conversion_is_running() {
+        assert_eq!(busy_message(Tool::Pdf), "PDF를 만드는 중이에요. 끝난 다음 다시 해 주세요.");
+        assert_eq!(busy_message(Tool::Tiff), "TIFF를 만드는 중이에요. 끝난 다음 다시 해 주세요.");
+        assert_eq!(busy_message(Tool::Jpg), "JPG로 바꾸는 중이에요. 끝난 다음 다시 해 주세요.");
     }
 
     #[test]

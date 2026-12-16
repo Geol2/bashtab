@@ -57,7 +57,7 @@ pub const RAW_EXTS: [&str; 36] = [
 
 impl Kind {
     /// GDI+ reads these (and keeps EXIF orientation); WIC the rest.
-    fn gdiplus(self) -> bool {
+    pub(crate) fn gdiplus(self) -> bool {
         matches!(self, Kind::Jpeg | Kind::Png | Kind::Gif | Kind::Bmp | Kind::Tiff | Kind::Ico)
     }
 }
@@ -368,13 +368,13 @@ pub fn sort_paths(paths: &mut [PathBuf]) {
 // ---- decoding with GDI+ ------------------------------------------------------
 
 const PIXEL_FORMAT_32BPP_ARGB: i32 = 0x0026_200A;
-const GP_OK: Status = 0;
+pub(crate) const GP_OK: Status = 0;
 /// Decoding holds about 10 bytes a pixel at once (GDI+'s bitmap, our RGB
 /// copy, a turned copy); past this, refuse instead of risking an
 /// out-of-memory abort that would take the terminals with it.
 const MAX_PIXELS: u64 = 100_000_000;
 
-fn gdiplus() {
+pub(crate) fn gdiplus() {
     static START: Once = Once::new();
     START.call_once(|| unsafe {
         let input = GdiplusStartupInput { GdiplusVersion: 1, ..std::mem::zeroed() };
@@ -383,7 +383,7 @@ fn gdiplus() {
     });
 }
 
-struct Image(*mut GpImage);
+pub(crate) struct Image(pub(crate) *mut GpImage);
 
 impl Drop for Image {
     fn drop(&mut self) {
@@ -391,12 +391,12 @@ impl Drop for Image {
     }
 }
 
-fn wide(p: &Path) -> Vec<u16> {
+pub(crate) fn wide(p: &Path) -> Vec<u16> {
     use std::os::windows::ffi::OsStrExt;
     p.as_os_str().encode_wide().chain(Some(0)).collect()
 }
 
-fn open(path: &Path) -> Result<Image, String> {
+pub(crate) fn open(path: &Path) -> Result<Image, String> {
     gdiplus();
     let mut bmp: *mut GpBitmap = null_mut();
     let st = unsafe { GdipCreateBitmapFromFile(wide(path).as_ptr(), &mut bmp) };
@@ -407,7 +407,7 @@ fn open(path: &Path) -> Result<Image, String> {
 }
 
 /// EXIF orientation (1 = upright), if the image has one.
-fn orientation(img: &Image) -> u16 {
+pub(crate) fn orientation(img: &Image) -> u16 {
     unsafe {
         let mut size = 0u32;
         if GdipGetPropertyItemSize(img.0, PropertyTagOrientation, &mut size) != GP_OK || size == 0 {
@@ -453,6 +453,13 @@ pub fn orient(rgb: &[u8], w: u32, h: u32, orientation: u16) -> (Vec<u8>, u32, u3
 /// The active frame's pixels as RGB on white, turned upright from EXIF
 /// `orientation`, zlib-compressed.
 fn decode_frame(img: &Image, orientation: u16) -> Result<Page, String> {
+    let (rgb, w, h) = frame_rgb(img)?;
+    Ok(rgb_page(rgb, w, h, orientation))
+}
+
+/// The active frame's pixels as RGB (3 bytes a pixel, no row padding),
+/// flattened onto white, as stored (not turned); with the width and height.
+pub(crate) fn frame_rgb(img: &Image) -> Result<(Vec<u8>, u32, u32), String> {
     unsafe {
         let (mut w, mut h) = (0u32, 0u32);
         GdipGetImageWidth(img.0, &mut w);
@@ -470,7 +477,7 @@ fn decode_frame(img: &Image, orientation: u16) -> Result<Page, String> {
             flatten_row(std::slice::from_raw_parts(row, w as usize * 4), &mut rgb);
         }
         GdipBitmapUnlockBits(img.0 as *mut GpBitmap, &mut data);
-        Ok(rgb_page(rgb, w, h, orientation))
+        Ok((rgb, w, h))
     }
 }
 
@@ -491,7 +498,7 @@ fn rgb_page(rgb: Vec<u8>, w: u32, h: u32, orientation: u16) -> Page {
     Page { width: w, height: h, data: ImageData::Flate { zlib } }
 }
 
-fn check_size(w: u32, h: u32) -> Result<(), String> {
+pub(crate) fn check_size(w: u32, h: u32) -> Result<(), String> {
     if w == 0 || h == 0 {
         return Err("크기가 0인 이미지예요".into());
     }
@@ -503,7 +510,7 @@ fn check_size(w: u32, h: u32) -> Result<(), String> {
 
 // ---- decoding with WIC (WebP, HEIC, AVIF, ...) ------------------------------
 
-mod wic {
+pub(crate) mod wic {
     use std::ffi::c_void;
     use std::path::Path;
     use std::ptr::{null, null_mut};
@@ -564,11 +571,12 @@ mod wic {
         Ok(())
     }
 
-    /// The first frame of `path`, decoded to BGRA, handed to `each`. Only
-    /// the first: other WIC frames are animation frames (WebP, GIF), mipmaps
-    /// (DDS) or other icon sizes (ICO), not pages. (Multi-page TIFFs go
-    /// through GDI+.)
-    pub fn first_frame(path: &Path, each: &mut dyn FnMut(Vec<u8>, u32, u32) -> Result<(), String>) -> Result<(), String> {
+    /// The frames of `path`, decoded to BGRA, handed to `each` one at a
+    /// time with their index and count: every frame if `all` (the pages of a
+    /// TIFF GDI+ could not read), else only the first, since other WIC
+    /// frames are animation frames (WebP, GIF), mipmaps (DDS) or other icon
+    /// sizes (ICO), not pages.
+    pub fn frames(path: &Path, all: bool, each: &mut dyn FnMut(Vec<u8>, u32, u32, u32, u32) -> Result<(), String>) -> Result<(), String> {
         unsafe {
             let hr = CoInitializeEx(null(), COINIT_MULTITHREADED as u32);
             let _apt = Apartment(hr >= 0); // S_OK / S_FALSE need balancing; a mode clash does not
@@ -582,22 +590,30 @@ mod wic {
             type CreateDecoder = unsafe extern "system" fn(*mut c_void, *const u16, *const GUID, u32, i32, *mut *mut c_void) -> HRESULT;
             let create: CreateDecoder = factory.method(3);
             check(create(factory.0, name.as_ptr(), null(), GENERIC_READ, DECODE_METADATA_CACHE_ON_DEMAND, &mut decoder.0), "이미지 열기")?;
+            let mut count = 1u32;
+            if all {
+                let frame_count: unsafe extern "system" fn(*mut c_void, *mut u32) -> HRESULT = decoder.method(12);
+                check(frame_count(decoder.0, &mut count), "쪽 수 읽기")?;
+                count = count.max(1);
+            }
             let get_frame: unsafe extern "system" fn(*mut c_void, u32, *mut *mut c_void) -> HRESULT = decoder.method(13);
-            let mut frame = Com(null_mut());
-            check(get_frame(decoder.0, 0, &mut frame.0), "쪽 읽기")?;
-            let mut bgra = Com(null_mut());
-            check(WICConvertBitmapSource(&PIXEL_FORMAT_32BPP_BGRA, frame.0, &mut bgra.0), "픽셀 변환")?;
-            let (mut w, mut h) = (0u32, 0u32);
-            let size: unsafe extern "system" fn(*mut c_void, *mut u32, *mut u32) -> HRESULT = bgra.method(3);
-            check(size(bgra.0, &mut w, &mut h), "크기 읽기")?;
-            super::check_size(w, h)?;
-            let stride = w as usize * 4;
-            let mut buf = vec![0u8; stride * h as usize];
-            type CopyPixels = unsafe extern "system" fn(*mut c_void, *const c_void, u32, u32, *mut u8) -> HRESULT;
-            let copy: CopyPixels = bgra.method(7);
-            check(copy(bgra.0, null(), stride as u32, buf.len() as u32, buf.as_mut_ptr()), "픽셀 읽기")?;
-            drop((bgra, frame));
-            each(buf, w, h)?;
+            for i in 0..count {
+                let mut frame = Com(null_mut());
+                check(get_frame(decoder.0, i, &mut frame.0), &format!("{}쪽 읽기", i + 1))?;
+                let mut bgra = Com(null_mut());
+                check(WICConvertBitmapSource(&PIXEL_FORMAT_32BPP_BGRA, frame.0, &mut bgra.0), "픽셀 변환")?;
+                let (mut w, mut h) = (0u32, 0u32);
+                let size: unsafe extern "system" fn(*mut c_void, *mut u32, *mut u32) -> HRESULT = bgra.method(3);
+                check(size(bgra.0, &mut w, &mut h), "크기 읽기")?;
+                super::check_size(w, h)?;
+                let stride = w as usize * 4;
+                let mut buf = vec![0u8; stride * h as usize];
+                type CopyPixels = unsafe extern "system" fn(*mut c_void, *const c_void, u32, u32, *mut u8) -> HRESULT;
+                let copy: CopyPixels = bgra.method(7);
+                check(copy(bgra.0, null(), stride as u32, buf.len() as u32, buf.as_mut_ptr()), "픽셀 읽기")?;
+                drop((bgra, frame));
+                each(buf, w, h, i, count)?;
+            }
             Ok(())
         }
     }
@@ -613,12 +629,13 @@ pub fn load_pages(path: &Path, each: &mut dyn FnMut(Page) -> Result<(), String>)
         Err(e) => return Err(format!("파일을 읽을 수 없어요 ({e}): {}", path.display())),
     };
     if !kind.gdiplus() {
-        return load_with_wic(path, each);
+        return load_with_wic(path, false, each);
     }
     let img = match open(path) {
         Ok(img) => img,
-        // GDI+ turned it down (an unusual variant): WIC may still read it
-        Err(e) => return load_with_wic(path, each).map_err(|_| e),
+        // GDI+ turned it down (an unusual variant): WIC may still read it,
+        // every page of a TIFF
+        Err(e) => return load_with_wic(path, kind == Kind::Tiff, each).map_err(|_| e),
     };
     let turn = orientation(&img);
     if turn == 1 {
@@ -627,6 +644,23 @@ pub fn load_pages(path: &Path, each: &mut dyn FnMut(Page) -> Result<(), String>)
             return each(Page { width, height, data: ImageData::Jpeg { bytes, components } });
         }
     }
+    let (dim, frames) = page_frames(&img);
+    let fail = |e: String| format!("{e}: {}", path.display());
+    for f in 0..frames {
+        if frames > 1 {
+            select_page(&img, &dim, f).map_err(fail)?;
+        }
+        // each TIFF page has its own orientation
+        let turn = if f == 0 { turn } else { orientation(&img) };
+        let page = decode_frame(&img, turn);
+        each(page.map_err(fail)?)?;
+    }
+    Ok(())
+}
+
+/// How many pages `img` has (1 unless it is a multi-page TIFF), and the
+/// frame dimension to select them with. Animation frames (GIF) are not pages.
+pub(crate) fn page_frames(img: &Image) -> (windows_sys::core::GUID, u32) {
     let mut frames = 1;
     let mut dim: windows_sys::core::GUID = unsafe { std::mem::zeroed() };
     unsafe {
@@ -639,23 +673,22 @@ pub fn load_pages(path: &Path, each: &mut dyn FnMut(Page) -> Result<(), String>)
             GdipImageGetFrameCount(img.0, &dim, &mut frames);
         }
     }
-    let fail = |e: String| format!("{e}: {}", path.display());
-    for f in 0..frames.max(1) {
-        if frames > 1 {
-            let st = unsafe { GdipImageSelectActiveFrame(img.0, &dim, f) };
-            if st != GP_OK {
-                return Err(fail(format!("{}쪽을 읽을 수 없어요 (GDI+ 오류 {st})", f + 1)));
-            }
-        }
-        let page = decode_frame(&img, turn);
-        each(page.map_err(fail)?)?;
+    (dim, frames.max(1))
+}
+
+/// Make page `f` (from 0) of `img` the active frame.
+pub(crate) fn select_page(img: &Image, dim: &windows_sys::core::GUID, f: u32) -> Result<(), String> {
+    let st = unsafe { GdipImageSelectActiveFrame(img.0, dim, f) };
+    if st != GP_OK {
+        return Err(format!("{}쪽을 읽을 수 없어요 (GDI+ 오류 {st})", f + 1));
     }
     Ok(())
 }
 
-fn load_with_wic(path: &Path, each: &mut dyn FnMut(Page) -> Result<(), String>) -> Result<(), String> {
+/// Pages through WIC: every frame if `all_pages`, else the first.
+fn load_with_wic(path: &Path, all_pages: bool, each: &mut dyn FnMut(Page) -> Result<(), String>) -> Result<(), String> {
     let fail = |e: String| format!("{e}: {}", path.display());
-    wic::first_frame(path, &mut |bgra, w, h| {
+    wic::frames(path, all_pages, &mut |bgra, w, h, _, _| {
         let mut rgb = Vec::with_capacity(w as usize * h as usize * 3);
         for row in bgra.chunks_exact(w as usize * 4) {
             flatten_row(row, &mut rgb);
@@ -666,7 +699,7 @@ fn load_with_wic(path: &Path, each: &mut dyn FnMut(Page) -> Result<(), String>) 
     .map_err(|e| if e.contains(&path.display().to_string()) { e } else { fail(e) })
 }
 
-fn guid_eq(a: &windows_sys::core::GUID, b: &windows_sys::core::GUID) -> bool {
+pub(crate) fn guid_eq(a: &windows_sys::core::GUID, b: &windows_sys::core::GUID) -> bool {
     a.data1 == b.data1 && a.data2 == b.data2 && a.data3 == b.data3 && a.data4 == b.data4
 }
 
@@ -978,6 +1011,25 @@ mod tests {
         assert_eq!(grid(6), (vec![4, 1, 5, 2, 6, 3], 2, 3), "90 clockwise");
         assert_eq!(grid(7), (vec![6, 3, 5, 2, 4, 1], 2, 3));
         assert_eq!(grid(8), (vec![3, 6, 2, 5, 1, 4], 2, 3), "90 counter-clockwise");
+    }
+
+    #[test]
+    fn turns_each_tiff_page_by_its_own_orientation() {
+        // turned-first-page.tif: page 1 stored 24x12 with orientation 6, page 2 16x10 upright
+        let sizes: Vec<_> = pages_of("turned-first-page.tif").iter().map(|p| (p.width, p.height)).collect();
+        assert_eq!(sizes, [(12, 24), (16, 10)]);
+    }
+
+    #[test]
+    fn reads_every_page_of_a_tiff_through_wic() {
+        // the fallback for TIFFs GDI+ cannot open; GDI+ reads this one, so call it directly
+        let mut sizes = Vec::new();
+        load_with_wic(&fixture("two-pages.tif"), true, &mut |p| {
+            sizes.push((p.width, p.height));
+            Ok(())
+        })
+        .unwrap();
+        assert_eq!(sizes, [(16, 24), (24, 16)]);
     }
 
     #[test]
