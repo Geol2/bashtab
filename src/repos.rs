@@ -274,7 +274,8 @@ mod tests {
             ("git@github.com:Geol2/bashtab.git", "Geol2"),
             ("https://github.com/Geol2/bashtab", "Geol2"),
             ("https://GitHub.com/Geol2/bashtab.git/", "Geol2"),
-            ("https://me:ghp_secret@github.com/Geol2/x.git", "Geol2"),
+            // Made up, and split so that secret scanners do not take it for a real one.
+            (concat!("https://me:", "ghp_secret", "@github.com/Geol2/x.git"), "Geol2"),
             ("https://ghp_secret@gitlab.com/team/sub/x.git", "gitlab.com/team/sub"),
             ("ssh://git@git.corp.kr:2222/dev/x.git", "git.corp.kr/dev"),
             ("https://user:p@ss@host.kr/x.git", "host.kr"),

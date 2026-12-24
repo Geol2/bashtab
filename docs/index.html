@@ -131,7 +131,8 @@
     .card p { margin: 0; color: var(--dim); font-size: 14.5px; }
 
     table { width: 100%; border-collapse: collapse; font-size: 15px; }
-    td { padding: 12px 4px; border-bottom: 1px solid var(--line); }
+    th, td { padding: 12px 4px; border-bottom: 1px solid var(--line); }
+    th { text-align: left; font-size: 13px; font-weight: 600; color: var(--dim); }
     td:last-child { color: var(--dim); }
     kbd {
       font-family: var(--mono); font-size: 12.5px; padding: 3px 8px; border-radius: 6px;
@@ -268,6 +269,7 @@
       <h2>단축키</h2>
       <p class="sub">bashtab 창이 활성화되어 있을 때만 동작합니다.</p>
       <table>
+        <tr><th scope="col">단축키</th><th scope="col">동작</th></tr>
         <tr><td><kbd>+</kbd></td><td>새 탭 (홈 화면)</td></tr>
         <tr><td><kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>T</kbd></td><td>새 Git Bash 탭</td></tr>
         <tr><td><kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>L</kbd></td><td>새 WSL 탭 (기본 배포판)</td></tr>
