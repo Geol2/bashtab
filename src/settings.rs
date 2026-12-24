@@ -12,9 +12,10 @@ use windows_sys::Win32::UI::Input::KeyboardAndMouse::*;
 use windows_sys::Win32::UI::WindowsAndMessaging::*;
 
 use crate::app::*;
+use crate::layout::*;
 use crate::win::*;
 use crate::win::WM_MOUSELEAVE;
-use crate::{dot, fill, focus_active, inside, layout, mouse_xy, popup_checked, refresh, rgb, round_rect, text, C_ACCENT, C_ACTIVE, C_CARD, C_CARD_EDGE, C_CARD_HOVER, C_DIM, C_TEXT, MENU_FONT, MENU_FONT_DEFAULT, ONE_LINE};
+use crate::{dot, fill, focus_active, mouse_xy, popup_checked, refresh, rgb, round_rect, text, C_ACCENT, C_ACTIVE, C_CARD, C_CARD_EDGE, C_CARD_HOVER, C_DIM, C_TEXT, MENU_FONT, MENU_FONT_DEFAULT, ONE_LINE};
 
 const DEFAULT_FONT: &str = "Consolas";
 pub(crate) const DEFAULT_FONT_SIZE: i32 = 11;

@@ -9,8 +9,9 @@ use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::UI::WindowsAndMessaging::*;
 
 use crate::app::*;
+use crate::layout::*;
 use crate::win::*;
-use crate::{bar_h, focus_active, inside, layout, pane_gap, pane_rects, refresh, tab_rect, tab_w, tabs_left, term_area, C_ACCENT, MAX_PANES, Pane};
+use crate::{focus_active, refresh, C_ACCENT, MAX_PANES, Pane};
 
 /// A tab being dragged to a new position.
 pub(crate) struct Drag {

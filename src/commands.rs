@@ -9,8 +9,9 @@ use windows_sys::Win32::Graphics::Gdi::*;
 use windows_sys::Win32::UI::WindowsAndMessaging::*;
 
 use crate::app::*;
+use crate::layout::*;
 use crate::settings::*;
-use crate::{bar_h, body_bottom, clamp_scroll, client_rect, fill, focus_active, layout, paint_thumb, popup, refresh, round_rect, text, type_in_tab, C_BAR, C_CARD, C_CARD_EDGE, C_CARD_HOVER, C_DIM, C_FAINT, C_HOVER, C_SEP, C_TEXT, MENU_EDIT_CMDS, MENU_RUN, MENU_TYPE, ONE_LINE};
+use crate::{fill, focus_active, paint_thumb, popup, refresh, round_rect, text, type_in_tab, C_BAR, C_CARD, C_CARD_EDGE, C_CARD_HOVER, C_DIM, C_FAINT, C_HOVER, C_SEP, C_TEXT, MENU_EDIT_CMDS, MENU_RUN, MENU_TYPE, ONE_LINE};
 
 const DEFAULT_COMMANDS: &str = "\
 # bashtab 자주 쓰는 명령: 한 줄에 하나씩 적어요.
