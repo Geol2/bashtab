@@ -6,7 +6,8 @@ use std::ptr::null_mut;
 use windows_sys::Win32::Foundation::*;
 use windows_sys::Win32::Graphics::Gdi::*;
 
-use crate::{repos_view, Drag, Stats, Tab, Tool};
+use crate::drag::*;
+use crate::{repos_view, Stats, Tab, Tool};
 
 #[derive(Clone, PartialEq)]
 pub(crate) enum Profile {
