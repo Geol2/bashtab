@@ -4,7 +4,7 @@ Git Bash 전용 탭 터미널 (Windows).
 
 Git for Windows에 들어 있는 **진짜 mintty 창**을 탭 안에 그대로 끼워 넣습니다.
 터미널을 새로 구현하지 않기 때문에 글꼴·색·`~/.minttyrc` 설정이 평소 Git Bash와 똑같고,
-exe 하나(약 600KB)에 런타임도 필요 없습니다.
+exe 하나(약 700KB)에 런타임도 필요 없습니다.
 
 ## 특징
 
