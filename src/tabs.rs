@@ -74,11 +74,12 @@ pub(crate) struct Tab {
     pub(crate) xs: Vec<f32>, // column borders as fractions of the width (empty = even)
     pub(crate) ys: Vec<f32>, // per column, where its two panes meet (empty = halves)
     pub(crate) repos: Option<i32>, // home tab showing the repository list, scrolled this far
+    pub(crate) home_scroll: i32, // home page; painting keeps it inside the page
 }
 
 impl Tab {
     pub(crate) fn home() -> Tab {
-        Tab { panes: Vec::new(), focus: 0, xs: Vec::new(), ys: Vec::new(), repos: None }
+        Tab { panes: Vec::new(), focus: 0, xs: Vec::new(), ys: Vec::new(), repos: None, home_scroll: 0 }
     }
     pub(crate) fn is_home(&self) -> bool {
         self.panes.is_empty()
@@ -136,7 +137,7 @@ fn resume_process(pid: u32) {
 pub(crate) fn start_term(slot: Option<usize>, profile: Profile, cwd: Option<&str>) {
     let Some(pane) = spawn_pane(profile, cwd) else { return };
     let a = app();
-    let tab = Tab { panes: vec![pane], focus: 0, xs: Vec::new(), ys: Vec::new(), repos: None };
+    let tab = Tab { panes: vec![pane], focus: 0, xs: Vec::new(), ys: Vec::new(), repos: None, home_scroll: 0 };
     match slot.filter(|&i| a.tabs.get(i).is_some_and(Tab::is_home)) {
         Some(i) => {
             a.tabs[i] = tab;

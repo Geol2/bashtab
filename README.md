@@ -69,7 +69,7 @@ exe 하나(약 700KB)에 런타임도 필요 없습니다.
 | `▾` / `+` 우클릭 | 셸 선택 메뉴 (홈 / Git Bash / WSL 배포판) |
 | Ctrl+Shift+W / 휠클릭 / × | 탭 닫기 |
 | 명령 패널 클릭 / 우클릭 | 그 명령 실행 / 실행·입력만·편집 메뉴 |
-| 명령 패널·Git 저장소 목록에서 휠 | 목록 스크롤 |
+| 홈 화면·Git 저장소 목록·명령 패널에서 휠 | 목록 스크롤 |
 | 탭 끌기 | 탭 순서 바꾸기 |
 | 탭 우클릭 | 최근·즐겨찾는 폴더로 이동 / 화면 나누기 / 다시 시작 / 강제 종료 / 탭 닫기 |
 | Ctrl+Tab / Ctrl+Shift+Tab | 다음 / 이전 탭 |
@@ -113,7 +113,7 @@ cargo build --release   # target/release/bashtab.exe
 `v*` 태그를 push하면 GitHub Actions가 exe를 빌드해 Release에 올리고, Scoop manifest(`bucket/bashtab.json`)의 버전과 해시를 갱신합니다.
 
 ```bash
-git tag v0.6.12 && git push origin v0.6.12
+git tag v0.6.13 && git push origin v0.6.13
 ```
 
 `BASHTAB_LOG=1` 환경 변수를 주고 실행하면 `%LOCALAPPDATA%\bashtab\debug.log`에 디버그 로그를 남깁니다.

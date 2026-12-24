@@ -78,7 +78,7 @@ fn on_wheel(delta: i32, x: i32, y: i32) -> bool {
         refresh();
         return true;
     }
-    y >= bar_h() && repos_view::wheel(delta)
+    y >= bar_h() && (repos_view::wheel(delta) || home::wheel(delta))
 }
 
 fn set_hotkeys(on: bool) {

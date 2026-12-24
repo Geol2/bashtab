@@ -279,7 +279,7 @@ pub(crate) unsafe fn paint(hwnd: HWND) {
         paint_status(mem, &status_rect());
     }
     match a.tabs.get(a.active) {
-        // the home page can be taller than the window: keep it off the status bar
+        // the home page can be taller than the window: keep it between the bars
         Some(t) if t.is_home() => {
             let saved = SaveDC(mem);
             IntersectClipRect(mem, body.left, body.top, body.right, body.bottom);

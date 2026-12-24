@@ -6,6 +6,7 @@ use windows_sys::Win32::Graphics::Gdi::*;
 use crate::app::*;
 use crate::convert_ui::*;
 use crate::folders::*;
+use crate::layout::*;
 use crate::paint::*;
 use crate::repos_view;
 use crate::settings::*;
@@ -44,9 +45,36 @@ pub(crate) fn home_click(i: usize) {
     }
 }
 
-/// The home tab: profile cards, favorite folders and a shortcut cheat sheet.
-/// Clickable areas are recorded in `home_items` for hit testing.
+/// Mouse wheel over the home page; false if it isn't showing.
+pub(crate) fn wheel(delta: i32) -> bool {
+    let a = app();
+    let Some(t) = a.tabs.get_mut(a.active).filter(|t| t.is_home()) else { return false };
+    t.home_scroll = (t.home_scroll - wheel_px(&mut a.wheel_rest, delta, scale(104))).max(0);
+    a.hover = Hit::None;
+    refresh();
+    true
+}
+
+/// The home tab, scrolled when it is taller than the window.
 pub(crate) unsafe fn paint_home(dc: HDC, body: &RECT) {
+    let a = app();
+    let Some(t) = a.tabs.get_mut(a.active) else { return };
+    let view = body.bottom - body.top;
+    let mut total = paint_page(dc, body, t.home_scroll);
+    // The height is known only now. Past the end (the window grew, a folder
+    // was removed, the wheel went too far): paint again from the last position.
+    let scroll = clamp_scroll(t.home_scroll, total, view);
+    if scroll != t.home_scroll {
+        t.home_scroll = scroll;
+        total = paint_page(dc, body, scroll);
+    }
+    paint_thumb(dc, body, body.right - scale(10), scroll, total);
+}
+
+/// Profile cards, favorite folders and a shortcut cheat sheet, moved up by
+/// `scroll`. Clickable areas are recorded in `home_items` for hit testing.
+/// Returns the height of the whole page.
+unsafe fn paint_page(dc: HDC, body: &RECT, scroll: i32) -> i32 {
     let a = app();
     a.home_items.clear();
     fill(dc, body, C_ACTIVE);
@@ -54,7 +82,7 @@ pub(crate) unsafe fn paint_home(dc: HDC, body: &RECT) {
     let colw = (body.right - body.left - scale(64)).min(scale(760));
     let x0 = (body.left + body.right - colw) / 2;
     let x1 = x0 + colw;
-    let mut y = body.top + scale(40);
+    let mut y = body.top + scale(40) - scroll;
 
     text(dc, a.fonts.title, "bashtab", &RECT { left: x0, top: y, right: x1, bottom: y + scale(40) }, C_TEXT, DT_LEFT | ONE_LINE);
     y += scale(40);
@@ -250,4 +278,6 @@ pub(crate) unsafe fn paint_home(dc: HDC, body: &RECT) {
         let dr = RECT { left: kr.right, right: left + half - scale(12), ..kr };
         text(dc, a.fonts.ui, desc, &dr, C_DIM, DT_LEFT | DT_END_ELLIPSIS | ONE_LINE);
     }
+    y += (keys.len() as i32 + 1) / 2 * scale(26) + scale(24);
+    y + scroll - body.top
 }
