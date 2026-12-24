@@ -18,6 +18,10 @@ exe 하나(약 600KB)에 런타임도 필요 없습니다.
   - **글꼴**: 설치된 고정폭 글꼴과 크기를 골라 터미널 글꼴로 사용 (기본 Consolas 11pt, 새 탭부터 적용)
     - "mintty 기본 설정 사용"을 고르면 `~/.minttyrc` 설정을 그대로 씀
   - **최근 폴더**: Git Bash 탭에서 `cd`로 이동한 폴더 4개를 최신 순으로 보여 줌. 클릭하면 그 폴더에서 Git Bash, 우클릭하면 WSL로 열기 / 열린 탭에서 이동 / 즐겨찾기에 추가 / 제거
+  - **Git 저장소**: PC의 고정 드라이브에서 git 폴더를 자동으로 찾아 원격 저장소 소유자별로 묶어 보여 줌 (폴더 이름, 브랜치, 경로)
+    - 클릭하면 그 폴더에서 Git Bash, 우클릭하면 WSL로 열기 / 열린 탭에서 이동 / 즐겨찾기에 추가
+    - 결과를 저장해 두고 바로 보여 주며, 목록을 열 때(5분에 한 번) 뒤에서 다시 찾음. "다시 찾기"로 바로 새로 고칠 수도 있음
+    - `node_modules`, `AppData`, 숨김 폴더(`.cargo` 등) 안쪽과 저장소 안의 하위 저장소는 찾지 않음. 드라이브에서 8단계 깊이까지 찾음
   - **열린 탭을 그 폴더로 이동**: 터미널 탭을 우클릭해 "이동: 폴더"를 고르면 그 탭의 셸에 `cd`를 입력해 줌 (WSL 탭은 `/mnt/d/...`로 바꿔서)
   - 단축키 안내
 - **WSL 탭**: 홈 화면이나 `+` 옆 `▾` 메뉴에서 설치된 WSL 배포판(Ubuntu 등)을 골라 같은 창에서 열기
@@ -65,6 +69,7 @@ exe 하나(약 600KB)에 런타임도 필요 없습니다.
 | `▾` / `+` 우클릭 | 셸 선택 메뉴 (홈 / Git Bash / WSL 배포판) |
 | Ctrl+Shift+W / 휠클릭 / × | 탭 닫기 |
 | 명령 패널 클릭 / 우클릭 | 그 명령 실행 / 실행·입력만·편집 메뉴 |
+| 명령 패널·Git 저장소 목록에서 휠 | 목록 스크롤 |
 | 탭 끌기 | 탭 순서 바꾸기 |
 | 탭 우클릭 | 최근·즐겨찾는 폴더로 이동 / 화면 나누기 / 다시 시작 / 강제 종료 / 탭 닫기 |
 | Ctrl+Tab / Ctrl+Shift+Tab | 다음 / 이전 탭 |
@@ -108,11 +113,11 @@ cargo build --release   # target/release/bashtab.exe
 `v*` 태그를 push하면 GitHub Actions가 exe를 빌드해 Release에 올리고, Scoop manifest(`bucket/bashtab.json`)의 버전과 해시를 갱신합니다.
 
 ```bash
-git tag v0.6.11 && git push origin v0.6.11
+git tag v0.6.12 && git push origin v0.6.12
 ```
 
 `BASHTAB_LOG=1` 환경 변수를 주고 실행하면 `%LOCALAPPDATA%\bashtab\debug.log`에 디버그 로그를 남깁니다.
-즐겨찾는 폴더는 `%LOCALAPPDATA%\bashtab\favorites.txt`에 한 줄에 하나씩, 최근 폴더는 `recent.txt`에, 자주 쓰는 명령은 `commands.txt`에, 글꼴·패널 설정은 `settings.ini`(`font=`, `font_size=`, `commands_panel=`)에 저장됩니다.
+즐겨찾는 폴더는 `%LOCALAPPDATA%\bashtab\favorites.txt`에 한 줄에 하나씩, 최근 폴더는 `recent.txt`에, 찾은 git 저장소 목록은 `repos.txt`에, 자주 쓰는 명령은 `commands.txt`에, 글꼴·패널 설정은 `settings.ini`(`font=`, `font_size=`, `commands_panel=`)에 저장됩니다.
 
 ## 아이콘
 

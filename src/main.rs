@@ -7,6 +7,8 @@
 
 mod convert;
 mod pdf;
+mod repos;
+mod repos_view;
 
 use std::mem::{size_of, zeroed};
 use std::os::windows::io::AsRawHandle;
@@ -150,11 +152,12 @@ struct Tab {
     focus: usize, // pane that has (or last had) the keyboard
     xs: Vec<f32>, // column borders as fractions of the width (empty = even)
     ys: Vec<f32>, // per column, where its two panes meet (empty = halves)
+    repos: Option<i32>, // home tab showing the repository list, scrolled this far
 }
 
 impl Tab {
     fn home() -> Tab {
-        Tab { panes: Vec::new(), focus: 0, xs: Vec::new(), ys: Vec::new() }
+        Tab { panes: Vec::new(), focus: 0, xs: Vec::new(), ys: Vec::new(), repos: None }
     }
     fn is_home(&self) -> bool {
         self.panes.is_empty()
@@ -243,6 +246,10 @@ enum HomeItem {
     FontSmaller,
     FontBigger,
     Convert(Tool),
+    ReposOpen,
+    ReposClose,
+    ReposScan,
+    Repo(usize), // index into App::repos.list
 }
 
 struct Fonts {
@@ -263,9 +270,12 @@ struct App {
     distros: Vec<String>, // default distribution first
     favorites: Vec<String>,
     recent: Vec<String>, // most recent first
+    repos: repos_view::Repos,
     cmds: Vec<(String, String)>, // (name, command) from commands.txt
     cmds_mtime: Option<std::time::SystemTime>,
     cmds_open: bool, // panel shown beside terminal tabs
+    cmds_scroll: i32, // may be past the end; read it with cmds_scroll()
+    wheel_rest: i32, // wheel movement too small to scroll a pixel yet
     // Git Bash panes switch their console to code page 65001, so Windows
     // programs (java, …) that print UTF-8 show up right instead of being read
     // as the system code page (949 on Korean Windows).
@@ -1257,9 +1267,63 @@ fn cmd_edit_rect() -> RECT {
     RECT { left: p.right - scale(12) - scale(52), top, right: p.right - scale(12), bottom: top + scale(26) }
 }
 
+/// The part of the panel below its title, where the commands scroll.
+fn cmds_list() -> RECT {
+    let p = cmds_panel();
+    RECT { top: (p.top + scale(42)).min(p.bottom), ..p }
+}
+
+/// Height of all commands, with the same margin above and below.
+fn cmds_height() -> i32 {
+    app().cmds.len() as i32 * scale(52) + scale(4)
+}
+
+/// How far the commands are scrolled, kept inside the list: the window may
+/// have grown or commands.txt become shorter since the wheel was turned.
+fn cmds_scroll() -> i32 {
+    let l = cmds_list();
+    clamp_scroll(app().cmds_scroll, cmds_height(), l.bottom - l.top)
+}
+
+fn clamp_scroll(scroll: i32, total: i32, view: i32) -> i32 {
+    scroll.clamp(0, (total - view).max(0))
+}
+
+/// Top and height of the scroll bar's thumb inside a `view` high track, or
+/// None when everything fits.
+fn scroll_thumb(scroll: i32, total: i32, view: i32, min: i32) -> Option<(i32, i32)> {
+    if total <= view || view <= 0 {
+        return None;
+    }
+    let h = ((view as i64 * view as i64 / total as i64) as i32).max(min).min(view);
+    Some(((view - h) * clamp_scroll(scroll, total, view) / (total - view), h))
+}
+
+/// Pixels to scroll for a wheel message. Touchpads send many small steps, so
+/// what doesn't make a whole pixel is kept for the next one.
+fn wheel_px(rest: &mut i32, delta: i32, notch: i32) -> i32 {
+    *rest += delta * notch;
+    let px = *rest / 120;
+    *rest -= px * 120;
+    px
+}
+
+/// Mouse wheel at a client position; false if nothing there scrolls.
+fn on_wheel(delta: i32, x: i32, y: i32) -> bool {
+    let a = app();
+    if cmds_visible() && inside(&cmds_panel(), x, y) {
+        a.cmds_scroll = cmds_scroll() - wheel_px(&mut a.wheel_rest, delta, scale(104));
+        a.cmds_scroll = cmds_scroll();
+        a.hover = hit(x, y);
+        refresh();
+        return true;
+    }
+    y >= bar_h() && repos_view::wheel(delta)
+}
+
 fn cmd_row(i: usize) -> RECT {
     let p = cmds_panel();
-    let top = p.top + scale(46) + i as i32 * scale(52);
+    let top = p.top + scale(46) + i as i32 * scale(52) - cmds_scroll();
     RECT { left: p.left + scale(10), top, right: p.right - scale(10), bottom: top + scale(46) }
 }
 
@@ -1280,7 +1344,8 @@ fn hit(x: i32, y: i32) -> Hit {
             if inside(&cmd_edit_rect(), x, y) {
                 return Hit::CmdEdit;
             }
-            if let Some(i) = (0..a.cmds.len()).find(|&i| inside(&cmd_row(i), x, y)) {
+            let shown = inside(&cmds_list(), x, y); // rows scrolled under the title
+            if let Some(i) = (0..a.cmds.len()).find(|&i| shown && inside(&cmd_row(i), x, y)) {
                 return Hit::Cmd(i);
             }
             return Hit::None;
@@ -1329,7 +1394,7 @@ fn hit(x: i32, y: i32) -> Hit {
 fn start_term(slot: Option<usize>, profile: Profile, cwd: Option<&str>) {
     let Some(pane) = spawn_pane(profile, cwd) else { return };
     let a = app();
-    let tab = Tab { panes: vec![pane], focus: 0, xs: Vec::new(), ys: Vec::new() };
+    let tab = Tab { panes: vec![pane], focus: 0, xs: Vec::new(), ys: Vec::new(), repos: None };
     match slot.filter(|&i| a.tabs.get(i).is_some_and(Tab::is_home)) {
         Some(i) => {
             a.tabs[i] = tab;
@@ -2353,12 +2418,13 @@ fn convert_done() {
     }
 }
 
-/// Right-click menu on a favorite or recent folder.
+/// Right-click menu on a favorite folder, a recent one or a repository.
 fn folder_menu(item: HomeItem) {
     let a = app();
     let path = match item {
         HomeItem::Fav(f) => a.favorites.get(f).cloned(),
         HomeItem::Recent(r) => a.recent.get(r).cloned(),
+        HomeItem::Repo(r) => a.repos.list.get(r).map(|r| r.path.clone()),
         _ => None,
     };
     let Some(path) = path else { return };
@@ -2372,13 +2438,17 @@ fn folder_menu(item: HomeItem) {
         items.push((MENU_GO_TAB + i, format!("열린 탭에서 이동: {}", t.title())));
     }
     items.push((0, String::new()));
-    if let HomeItem::Recent(_) = item {
-        if !a.favorites.iter().any(|f| f.eq_ignore_ascii_case(&path)) {
-            items.push((MENU_ADD_FAV, "즐겨찾기에 추가".into()));
+    if a.favorites.iter().any(|f| f.eq_ignore_ascii_case(&path)) {
+        if !matches!(item, HomeItem::Recent(_)) {
+            items.push((MENU_REMOVE, "즐겨찾기에서 제거".into()));
         }
-        items.push((MENU_REMOVE, "최근 목록에서 제거".into()));
     } else {
-        items.push((MENU_REMOVE, "즐겨찾기에서 제거".into()));
+        items.push((MENU_ADD_FAV, "즐겨찾기에 추가".into()));
+    }
+    if let HomeItem::Recent(_) = item {
+        items.push((MENU_REMOVE, "최근 목록에서 제거".into()));
+    } else if items.last().is_some_and(|(id, _)| *id == 0) {
+        items.pop();
     }
     let cmd = unsafe {
         let mut pt: POINT = zeroed();
@@ -2396,7 +2466,7 @@ fn folder_menu(item: HomeItem) {
                     save_recent();
                 }
                 _ => {
-                    a.favorites.retain(|f| *f != path);
+                    a.favorites.retain(|f| !f.eq_ignore_ascii_case(&path));
                     save_favorites();
                 }
             }
@@ -2493,6 +2563,14 @@ fn home_click(i: usize) {
         HomeItem::FontSmaller => change_font_size(-1),
         HomeItem::FontBigger => change_font_size(1),
         HomeItem::Convert(t) => pick_images(t),
+        HomeItem::ReposOpen => repos_view::open(),
+        HomeItem::ReposClose => repos_view::close(),
+        HomeItem::ReposScan => repos_view::scan(),
+        HomeItem::Repo(r) => {
+            if let Some(path) = a.repos.list.get(r).map(|r| r.path.clone()) {
+                start_term(slot, Profile::GitBash, Some(&path));
+            }
+        }
     }
 }
 
@@ -2819,12 +2897,36 @@ unsafe fn dot(hdc: HDC, x: i32, cy: i32, size: i32, color: u32) {
     });
 }
 
+/// Join Hangul stored as separate letters (ㄱ+ㅗ+ㅇ), as names synced from a Mac
+/// are; GDI would draw them side by side. For display only: the real path
+/// keeps its letters.
+fn join_hangul(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    for c in s.chars() {
+        let (n, prev) = (c as u32, out.chars().last().map_or(0, |p| p as u32));
+        let joined = match n {
+            0x1161..=0x1175 if (0x1100..=0x1112).contains(&prev) => 0xAC00 + ((prev - 0x1100) * 21 + n - 0x1161) * 28,
+            // a final consonant, after a syllable that has none yet
+            0x11A8..=0x11C2 if (0xAC00..=0xD7A3).contains(&prev) && (prev - 0xAC00) % 28 == 0 => prev + n - 0x11A7,
+            _ => 0,
+        };
+        match char::from_u32(joined).filter(|_| joined != 0) {
+            Some(j) => {
+                out.pop();
+                out.push(j);
+            }
+            None => out.push(c),
+        }
+    }
+    out
+}
+
 unsafe fn text(hdc: HDC, font: HFONT, s: &str, r: &RECT, color: u32, fmt: u32) {
     // an empty Vec's pointer is dangling; DrawTextW must not see it
     if s.is_empty() {
         return;
     }
-    let w: Vec<u16> = s.encode_utf16().collect();
+    let w: Vec<u16> = join_hangul(s).encode_utf16().collect();
     let mut r = *r;
     let old = SelectObject(hdc, font as _);
     SetTextColor(hdc, color);
@@ -3058,9 +3160,15 @@ unsafe fn paint_cmds(dc: HDC) {
         text(dc, a.fonts.small, hint, &r, C_FAINT, DT_CENTER | DT_WORDBREAK | DT_NOPREFIX);
         return;
     }
+    let list = cmds_list();
+    let saved = SaveDC(dc);
+    IntersectClipRect(dc, list.left, list.top, list.right, list.bottom);
     for (i, (name, cmd)) in a.cmds.iter().enumerate() {
         let r = cmd_row(i);
-        if r.top >= p.bottom {
+        if r.bottom <= list.top {
+            continue;
+        }
+        if r.top >= list.bottom {
             break;
         }
         let hovered = a.hover == Hit::Cmd(i);
@@ -3069,6 +3177,16 @@ unsafe fn paint_cmds(dc: HDC) {
         text(dc, a.fonts.ui, name, &l1, C_TEXT, DT_LEFT | DT_END_ELLIPSIS | ONE_LINE);
         let l2 = RECT { top: r.top + scale(23), bottom: r.bottom - scale(4), ..l1 };
         text(dc, a.fonts.mono, cmd, &l2, C_DIM, DT_LEFT | DT_END_ELLIPSIS | ONE_LINE);
+    }
+    RestoreDC(dc, saved);
+    paint_thumb(dc, &list, p.right - scale(7), cmds_scroll(), cmds_height());
+}
+
+/// Thin scroll position marker at `x`, beside a list shown in `view`.
+unsafe fn paint_thumb(dc: HDC, view: &RECT, x: i32, scroll: i32, total: i32) {
+    if let Some((top, h)) = scroll_thumb(scroll, total, view.bottom - view.top, scale(24)) {
+        let r = RECT { left: x, top: view.top + top, right: x + scale(4), bottom: view.top + top + h };
+        round_rect(dc, &r, scale(4), C_FAINT, None);
     }
 }
 
@@ -3151,10 +3269,21 @@ unsafe fn paint_home(dc: HDC, body: &RECT) {
         text(dc, a.fonts.small, desc, &line2, C_DIM, DT_LEFT | DT_END_ELLIPSIS | ONE_LINE);
         a.home_items.push((r, HomeItem::Convert(tool)));
     }
-    let cards = (profiles.len() + Tool::ALL.len()) as i32;
+    let i = (profiles.len() + Tool::ALL.len()) as i32;
+    let (left, top) = (x0 + i % per_row * (cw + gap), y + i / per_row * (ch + gap));
+    let r = RECT { left, top, right: left + cw, bottom: top + ch };
+    let hovered = a.hover == Hit::Home(a.home_items.len());
+    round_rect(dc, &r, scale(12), if hovered { C_CARD_HOVER } else { C_CARD }, Some(C_CARD_EDGE));
+    let icon = RECT { left: left + scale(6), top: top + scale(12), right: left + scale(26), bottom: top + scale(32) };
+    text(dc, a.fonts.icons, "\u{E8B7}", &icon, C_ACCENT, DT_CENTER | ONE_LINE);
+    let name = RECT { left: left + scale(32), top: top + scale(11), right: r.right - scale(12), bottom: top + scale(33) };
+    text(dc, a.fonts.bold, "Git 저장소", &name, C_TEXT, DT_LEFT | ONE_LINE);
+    let line2 = RECT { top: top + scale(34), bottom: top + scale(54), ..name };
+    text(dc, a.fonts.small, &repos_view::card_text(), &line2, C_DIM, DT_LEFT | DT_END_ELLIPSIS | ONE_LINE);
+    a.home_items.push((r, HomeItem::ReposOpen));
+    let cards = i + 1;
     let rows = (cards + per_row - 1) / per_row;
     y += rows * (ch + gap) + scale(20);
-
 
     // favorite folders
     section(dc, "즐겨찾는 폴더", x0, y, colw);
@@ -3297,7 +3426,11 @@ unsafe fn paint(hwnd: HWND) {
         Some(t) if t.is_home() => {
             let saved = SaveDC(mem);
             IntersectClipRect(mem, body.left, body.top, body.right, body.bottom);
-            paint_home(mem, &body);
+            if t.repos.is_some() {
+                repos_view::paint(mem, &body);
+            } else {
+                paint_home(mem, &body);
+            }
             RestoreDC(mem, saved);
         }
         Some(t) => {
@@ -3624,7 +3757,7 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
                 Hit::Tab(i) | Hit::Close(i) => tab_menu(i),
                 Hit::Cmd(i) => command_menu(i),
                 Hit::Home(i) => {
-                    if let Some((_, item @ (HomeItem::Fav(_) | HomeItem::Recent(_)))) = a.home_items.get(i).cloned() {
+                    if let Some((_, item @ (HomeItem::Fav(_) | HomeItem::Recent(_) | HomeItem::Repo(_)))) = a.home_items.get(i).cloned() {
                         folder_menu(item);
                     }
                 }
@@ -3678,6 +3811,18 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
         WM_CONVERT_DONE => {
             convert_done();
             return 0;
+        }
+        repos_view::WM_REPOS_DONE => {
+            repos_view::scan_done();
+            return 0;
+        }
+        WM_MOUSEWHEEL => {
+            let (x, y) = mouse_xy(lp); // on the screen, unlike the button messages
+            let mut pt = POINT { x, y };
+            ScreenToClient(hwnd, &mut pt);
+            if on_wheel((wp >> 16) as i16 as i32, pt.x, pt.y) {
+                return 0;
+            }
         }
         WM_DPICHANGED => {
             a.dpi = ((wp >> 16) & 0xffff) as u32;
@@ -3743,9 +3888,12 @@ fn main() {
             distros: wsl_distros(),
             favorites: Vec::new(),
             recent: Vec::new(),
+            repos: Default::default(),
             cmds: Vec::new(),
             cmds_mtime: None,
             cmds_open: true,
+            cmds_scroll: 0,
+            wheel_rest: 0,
             utf8_console: false,
             status_bar: true,
             stats: Stats::default(),
@@ -3777,6 +3925,7 @@ fn main() {
         }));
         app().favorites = load_favorites();
         app().recent = load_recent();
+        repos_view::load();
         load_settings();
 
         let hinst = GetModuleHandleW(null());
@@ -3860,6 +4009,35 @@ mod tests {
         assert_eq!(default_name(&paths(&["A.TIF", "b.tif"]), "tif"), "A_합본.tif", "case-insensitive, like Windows");
         assert_eq!(default_name(&paths(&["a.png", "a.tif"]), "tif"), "a_합본.tif", "any input, not just the first");
         assert_eq!(default_name(&paths(&["a.tif"]), "pdf"), "a.pdf");
+    }
+
+    #[test]
+    fn scrolling_stays_inside_the_list() {
+        assert_eq!(clamp_scroll(-5, 500, 200), 0);
+        assert_eq!(clamp_scroll(999, 500, 200), 300);
+        assert_eq!(clamp_scroll(50, 100, 200), 0, "everything fits");
+        assert_eq!(scroll_thumb(0, 200, 200, 24), None);
+        assert_eq!(scroll_thumb(0, 10, 0, 24), None, "no room at all");
+        assert_eq!(scroll_thumb(0, 400, 200, 24), Some((0, 100)));
+        assert_eq!(scroll_thumb(999, 400, 200, 24), Some((100, 100)), "ends at the bottom");
+        assert_eq!(scroll_thumb(0, 100_000, 200, 24), Some((0, 24)));
+    }
+
+    #[test]
+    fn joins_hangul_from_a_mac() {
+        let apart = "\u{1100}\u{1169}\u{11BC}\u{1107}\u{116E}\u{110C}\u{1161}\u{1105}\u{116D}";
+        assert_eq!(join_hangul(apart), "공부자료");
+        for same in ["공부자료 abc", "ㄱㅏ", "\u{1161}", ""] {
+            assert_eq!(join_hangul(same), same);
+        }
+    }
+
+    #[test]
+    fn small_wheel_steps_add_up() {
+        let mut rest = 0;
+        assert_eq!((0..120).map(|_| wheel_px(&mut rest, 1, 96)).sum::<i32>(), 96);
+        assert_eq!(rest, 0);
+        assert_eq!(wheel_px(&mut rest, -120, 96), -96);
     }
 
     #[test]
