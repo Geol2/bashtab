@@ -7,7 +7,8 @@ use windows_sys::Win32::Foundation::*;
 use windows_sys::Win32::Graphics::Gdi::*;
 
 use crate::drag::*;
-use crate::{repos_view, Stats, Tab, Tool};
+use crate::tabs::*;
+use crate::{repos_view, Stats, Tool};
 
 #[derive(Clone, PartialEq)]
 pub(crate) enum Profile {
