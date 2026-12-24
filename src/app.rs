@@ -8,8 +8,9 @@ use windows_sys::Win32::Graphics::Gdi::*;
 
 use crate::convert_ui::*;
 use crate::drag::*;
+use crate::repos_view;
+use crate::status::*;
 use crate::tabs::*;
-use crate::{repos_view, Stats};
 
 #[derive(Clone, PartialEq)]
 pub(crate) enum Profile {

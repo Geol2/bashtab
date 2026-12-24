@@ -21,7 +21,7 @@ use crate::commands::*;
 use crate::folders::*;
 use crate::layout::*;
 use crate::paint::*;
-use crate::sample_stats;
+use crate::status::*;
 use crate::win::*;
 use crate::wsl::*;
 

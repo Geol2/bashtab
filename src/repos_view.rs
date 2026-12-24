@@ -1,10 +1,19 @@
 //! The home tab's "Git 저장소" page: the list `repos` found, grouped by
 //! owner and scrolled with the wheel.
 
+use std::path::PathBuf;
 use std::sync::Mutex;
+use std::time::Instant;
 
+use windows_sys::Win32::Foundation::*;
+use windows_sys::Win32::Graphics::Gdi::*;
+use windows_sys::Win32::System::Threading::*;
+use windows_sys::Win32::UI::WindowsAndMessaging::*;
+
+use crate::app::*;
+use crate::layout::*;
+use crate::paint::*;
 use crate::repos::{self, Repo};
-use crate::*;
 
 /// Posted by the scan thread once SCANNED holds its result.
 pub const WM_REPOS_DONE: u32 = WM_APP + 2;
