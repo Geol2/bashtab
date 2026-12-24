@@ -34,6 +34,8 @@ pub(crate) enum Hit {
     None,
     Tab(usize),
     Close(usize),
+    TabsLeft, // scroll a tab row that is too long
+    TabsRight,
     Plus,
     Menu,
     Min,
@@ -104,6 +106,9 @@ pub(crate) struct App {
     // programs (java, …) that print UTF-8 show up right instead of being read
     // as the system code page (949 on Korean Windows).
     pub(crate) utf8_console: bool,
+    pub(crate) tabs_multi: bool, // too many tabs wrap into rows instead of scrolling
+    pub(crate) tabs_scroll: i32, // may be past the end; read it with tabs_scroll()
+    pub(crate) tabs_seen: (usize, usize, i32), // active tab, tab count and width layout() last scrolled for
     pub(crate) status_bar: bool, // thin bar at the bottom with CPU, memory, disk, clock
     pub(crate) stats: Stats,
     pub(crate) term_font: String, // passed to mintty as Font=; empty = mintty's own setting

@@ -181,6 +181,7 @@ unsafe fn paint_bar(dc: HDC, rc: &RECT) {
     let bh = bar_h();
     fill(dc, &RECT { left: 0, top: 0, right: rc.right, bottom: bh }, C_BAR);
     let radius = scale(16);
+    let s = strip();
 
     // the dragged tab is drawn last, under the cursor
     let dragged = a.drag.as_ref().filter(|d| d.moving && d.idx < a.tabs.len()).map(|d| d.idx);
@@ -188,9 +189,17 @@ unsafe fn paint_bar(dc: HDC, rc: &RECT) {
     for i in order {
         let t = &a.tabs[i];
         let r = drawn_tab_rect(i);
+        let saved = SaveDC(dc);
+        if let Some((left, right)) = s.view_of(i) {
+            IntersectClipRect(dc, left, 0, right, bh);
+        }
         let active = i == a.active;
         let hovered = a.hover == Hit::Tab(i) || a.hover == Hit::Close(i);
-        if active {
+        if active && r.bottom < bh {
+            // in an upper row, with other tabs below it
+            let p = RECT { left: r.left + scale(2), right: r.right - scale(2), top: r.top + scale(2), bottom: r.bottom - scale(1) };
+            round_rect(dc, &p, scale(12), C_ACTIVE, Some(C_SEP));
+        } else if active {
             // rounded top corners; the bottom runs into the body below
             round_rect(dc, &RECT { bottom: r.bottom + radius, ..r }, radius, C_ACTIVE, None);
         } else if hovered {
@@ -211,7 +220,17 @@ unsafe fn paint_bar(dc: HDC, rc: &RECT) {
         let tr = RECT { left: dx + scale(14), right: cr.left - scale(4), ..r };
         let color = if active { C_TEXT } else { C_DIM };
         text(dc, a.fonts.ui, &title, &tr, color, DT_LEFT | DT_END_ELLIPSIS | ONE_LINE);
-        text(dc, a.fonts.icons, "\u{E8BB}", &cr, color, DT_CENTER | ONE_LINE);
+        let (icon, icon_color) = if t.pinned { ("\u{E840}", C_DIM) } else { ("\u{E8BB}", color) };
+        text(dc, a.fonts.icons, icon, &cr, icon_color, DT_CENTER | ONE_LINE);
+        RestoreDC(dc, saved);
+    }
+    for (r, h, more) in tab_arrows().into_iter().flatten() {
+        if a.hover == h && more {
+            let b = RECT { top: r.top + scale(4), bottom: r.bottom - scale(4), ..r };
+            round_rect(dc, &b, scale(8), C_HOVER, None);
+        }
+        let g = if h == Hit::TabsLeft { "\u{E76B}" } else { "\u{E76C}" };
+        text(dc, a.fonts.icons, g, &r, if more { C_TEXT } else { C_SEP }, DT_CENTER | ONE_LINE);
     }
 
     let pr = plus_rect();

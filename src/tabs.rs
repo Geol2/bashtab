@@ -76,11 +76,12 @@ pub(crate) struct Tab {
     pub(crate) ys: Vec<f32>, // per column, where its two panes meet (empty = halves)
     pub(crate) list: Option<(Page, i32)>, // home tab showing a list page, scrolled this far
     pub(crate) home_scroll: i32, // home page; painting keeps it inside the page
+    pub(crate) pinned: bool, // pinned tabs come first and don't close by accident
 }
 
 impl Tab {
     pub(crate) fn home() -> Tab {
-        Tab { panes: Vec::new(), focus: 0, xs: Vec::new(), ys: Vec::new(), list: None, home_scroll: 0 }
+        Tab { panes: Vec::new(), focus: 0, xs: Vec::new(), ys: Vec::new(), list: None, home_scroll: 0, pinned: false }
     }
     pub(crate) fn is_home(&self) -> bool {
         self.panes.is_empty()
@@ -138,9 +139,10 @@ fn resume_process(pid: u32) {
 pub(crate) fn start_term(slot: Option<usize>, profile: Profile, cwd: Option<&str>) {
     let Some(pane) = spawn_pane(profile, cwd) else { return };
     let a = app();
-    let tab = Tab { panes: vec![pane], focus: 0, xs: Vec::new(), ys: Vec::new(), list: None, home_scroll: 0 };
+    let mut tab = Tab { panes: vec![pane], ..Tab::home() };
     match slot.filter(|&i| a.tabs.get(i).is_some_and(Tab::is_home)) {
         Some(i) => {
+            tab.pinned = a.tabs[i].pinned;
             a.tabs[i] = tab;
             a.active = i;
         }
@@ -492,6 +494,39 @@ pub(crate) fn close_tab(i: usize) {
     }
 }
 
+/// Close a tab with a shortcut or the middle button. Pinned tabs only close
+/// from their menu.
+pub(crate) fn quick_close(i: usize) {
+    if app().tabs.get(i).is_some_and(|t| !t.pinned) {
+        close_tab(i);
+    }
+}
+
+/// Pin tab `i` (after the tabs pinned before) or let it go (before the others).
+pub(crate) fn toggle_pin(i: usize) {
+    let a = app();
+    if i >= a.tabs.len() {
+        return;
+    }
+    let mut tab = a.tabs.remove(i);
+    tab.pinned = !tab.pinned;
+    let to = pinned_tabs();
+    a.tabs.insert(to, tab);
+    a.active = index_after_move(a.active, i, to);
+    layout();
+    focus_active();
+    refresh();
+}
+
+/// Where the tab at `k` is once the tab at `from` has moved to `to`.
+fn index_after_move(k: usize, from: usize, to: usize) -> usize {
+    if k == from {
+        return to;
+    }
+    let k = if k > from { k - 1 } else { k };
+    if k >= to { k + 1 } else { k }
+}
+
 /// Kill everything in the tab's focused pane and start the same shell
 /// again in its place.
 pub(crate) fn restart_tab(i: usize) {
@@ -608,5 +643,24 @@ pub(crate) fn poll() {
     }
     if changed {
         refresh();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn active_tab_follows_a_move() {
+        for n in 1..6 {
+            for (from, to) in (0..n).flat_map(|f| (0..n).map(move |t| (f, t))) {
+                let mut v: Vec<usize> = (0..n).collect();
+                let x = v.remove(from);
+                v.insert(to, x);
+                for k in 0..n {
+                    assert_eq!(v[index_after_move(k, from, to)], k, "{from} -> {to}");
+                }
+            }
+        }
     }
 }

@@ -18,7 +18,7 @@ use crate::win::*;
 pub(crate) struct Drag {
     pub(crate) idx: usize,  // current index of the dragged tab
     pub(crate) grab: i32,   // cursor x minus the tab's left edge at press
-    pub(crate) start: i32,  // cursor x at press
+    pub(crate) start: (i32, i32), // cursor at press
     pub(crate) x: i32,      // latest cursor x
     pub(crate) moving: bool, // past the drag threshold
     // The tab that was showing before the press (by its first pane's pid,
@@ -33,8 +33,8 @@ pub(crate) fn drawn_tab_rect(i: usize) -> RECT {
     let r = tab_rect(i);
     match &app().drag {
         Some(d) if d.moving && d.idx == i => {
-            let last = tab_rect(app().tabs.len() - 1).left;
-            let left = (d.x - d.grab).clamp(tabs_left(), last);
+            let (first, last) = strip().drag_range(i);
+            let left = (d.x - d.grab).clamp(first, last);
             RECT { left, right: left + (r.right - r.left), ..r }
         }
         _ => r,
@@ -61,18 +61,19 @@ pub(crate) fn drag_tab(x: i32, y: i32) {
         a.active = d.idx;
         layout();
     }
-    if !d.moving && (x - d.start).abs() < scale(6) {
+    let s = strip();
+    let to_row = s.rows > 1 && (y - d.start.1).abs() >= scale(6);
+    if !d.moving && (x - d.start.0).abs() < scale(6) && !to_row {
         return;
     }
     d.moving = true;
-    let w = tab_w();
-    let center = x - d.grab + w / 2;
-    let target = ((center - tabs_left()) / w).clamp(0, n as i32 - 1) as usize;
+    let target = drag_slot(d.idx, x - d.grab + s.w / 2, y);
     if target != d.idx {
         let tab = a.tabs.remove(d.idx);
         a.tabs.insert(target, tab);
         d.idx = target;
         a.active = target;
+        reveal_tab(target); // held past the end of a long row, it scrolls
     }
     refresh();
 }

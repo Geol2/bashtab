@@ -85,7 +85,16 @@ fn on_wheel(delta: i32, x: i32, y: i32) -> bool {
         refresh();
         return true;
     }
-    y >= bar_h() && (list_page::wheel(delta) || home::wheel(delta))
+    if y < bar_h() {
+        if strip().view.is_none() {
+            return false;
+        }
+        scroll_tabs(-wheel_px(&mut a.wheel_rest, delta, strip().w));
+        a.hover = hit(x, y);
+        refresh();
+        return true;
+    }
+    list_page::wheel(delta) || home::wheel(delta)
 }
 
 /// Our shortcuts: id, modifiers and key.
@@ -140,7 +149,7 @@ fn on_hotkey(id: i32) {
                 split_tab(a.active, n + 1);
             }
         }
-        HK_CLOSE => close_tab(a.active),
+        HK_CLOSE => quick_close(a.active),
         HK_NEXT => cycle(1),
         HK_PREV => cycle(-1),
         _ if id > HK_TAB && id <= HK_TAB + 9 => {
@@ -344,10 +353,14 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
                     let into = a.tabs.get(a.active).filter(|_| a.active != i).and_then(|t| t.panes.first()).map(|p| p.child.id());
                     activate(i);
                     let grab = x - tab_rect(i).left;
-                    a.drag = Some(Drag { idx: i, grab, start: x, x, moving: false, into, drop: None });
+                    a.drag = Some(Drag { idx: i, grab, start: (x, y), x, moving: false, into, drop: None });
                     SetCapture(hwnd);
                 }
                 Hit::Close(i) => close_tab(i),
+                Hit::TabsLeft | Hit::TabsRight => {
+                    page_tabs(if h == Hit::TabsLeft { -1 } else { 1 });
+                    refresh();
+                }
                 Hit::Plus => new_home_tab(),
                 Hit::Menu => show_menu(),
                 Hit::Cmds => toggle_commands(),
@@ -408,7 +421,7 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
         WM_MBUTTONUP => {
             let (x, y) = mouse_xy(lp);
             if let Hit::Tab(i) | Hit::Close(i) = hit(x, y) {
-                close_tab(i);
+                quick_close(i);
             }
             return 0;
         }
@@ -461,6 +474,15 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
             let mut pt = POINT { x, y };
             ScreenToClient(hwnd, &mut pt);
             if on_wheel((wp >> 16) as i16 as i32, pt.x, pt.y) {
+                return 0;
+            }
+        }
+        // sideways on a touchpad or a tilting wheel, over the tabs
+        WM_MOUSEHWHEEL => {
+            let (x, y) = mouse_xy(lp);
+            let mut pt = POINT { x, y };
+            ScreenToClient(hwnd, &mut pt);
+            if pt.y < bar_h() && on_wheel(-((wp >> 16) as i16 as i32), pt.x, pt.y) {
                 return 0;
             }
         }
@@ -538,6 +560,9 @@ fn main() {
             cmds_scroll: 0,
             wheel_rest: 0,
             utf8_console: false,
+            tabs_multi: false,
+            tabs_scroll: 0,
+            tabs_seen: (0, 0, 0),
             status_bar: true,
             stats: Stats::default(),
             term_font: String::new(),

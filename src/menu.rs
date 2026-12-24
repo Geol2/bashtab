@@ -36,6 +36,7 @@ const MENU_PANE_CLOSE: usize = 16;
 const MENU_PANE_EVEN: usize = 17;
 const MENU_OPTIONS: usize = 18;
 pub(crate) const MENU_CONVERT: usize = 19; // MENU_CONVERT + index into Tool::ALL
+const MENU_PIN: usize = 30;
 pub(crate) const MENU_FONT: usize = 1000; // MENU_FONT + font index
 pub(crate) const MENU_WSL: usize = 100; // MENU_WSL + distro index
 const MENU_GO: usize = 2000; // MENU_GO + index into jump_folders()
@@ -130,7 +131,9 @@ pub(crate) fn tab_menu(i: usize) {
         items.push((MENU_KILL, format!("강제 종료{which} (실행 중인 프로그램 포함)")));
         items.push((0, String::new()));
     }
-    items.push((MENU_CLOSE, "탭 닫기\tCtrl+Shift+W".into()));
+    items.push((MENU_PIN, if t.pinned { "탭 고정 풀기" } else { "탭 고정" }.into()));
+    // the shortcut leaves pinned tabs alone
+    items.push((MENU_CLOSE, if t.pinned { "탭 닫기" } else { "탭 닫기\tCtrl+Shift+W" }.into()));
     let cmd = unsafe {
         let mut pt: POINT = zeroed();
         GetCursorPos(&mut pt);
@@ -147,6 +150,7 @@ pub(crate) fn tab_menu(i: usize) {
             }
         }
         MENU_CLOSE => close_tab(i),
+        MENU_PIN => toggle_pin(i),
         c if split_cmd(i, c) => {}
         c if c >= MENU_GO => {
             if let Some(f) = folders.get(c - MENU_GO) {

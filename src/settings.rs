@@ -41,6 +41,7 @@ pub(crate) fn load_settings() {
             "font" => a.term_font = v.trim().to_string(),
             "commands_panel" => a.cmds_open = v.trim() != "0",
             "utf8_console" => a.utf8_console = v.trim() == "1",
+            "tab_rows" => a.tabs_multi = v.trim() == "1",
             "status_bar" => a.status_bar = v.trim() != "0",
             "font_size" => {
                 if let Ok(n) = v.trim().parse::<i32>() {
@@ -55,8 +56,8 @@ pub(crate) fn load_settings() {
 pub(crate) fn save_settings() {
     let a = app();
     let text = format!(
-        "font={}\nfont_size={}\ncommands_panel={}\nutf8_console={}\nstatus_bar={}\n",
-        a.term_font, a.term_size, a.cmds_open as i32, a.utf8_console as i32, a.status_bar as i32
+        "font={}\nfont_size={}\ncommands_panel={}\nutf8_console={}\nstatus_bar={}\ntab_rows={}\n",
+        a.term_font, a.term_size, a.cmds_open as i32, a.utf8_console as i32, a.status_bar as i32, a.tabs_multi as i32
     );
     let _ = std::fs::write(settings_file(), text);
 }
@@ -128,6 +129,8 @@ enum Opt {
     None,
     CpUtf8,
     CpSystem,
+    TabsScroll,
+    TabsRows,
     StatusBar,
     FontSmaller,
     FontBigger,
@@ -149,7 +152,7 @@ fn options() -> &'static mut Options {
 }
 
 const OPT_W: i32 = 480;
-const OPT_H: i32 = 540;
+const OPT_H: i32 = 640;
 
 /// Clickable parts of the options window, in client coordinates.
 fn option_rects(w: i32, h: i32) -> Vec<(RECT, Opt)> {
@@ -168,7 +171,9 @@ fn option_rects(w: i32, h: i32) -> Vec<(RECT, Opt)> {
         (smaller, Opt::FontSmaller),
         (bigger, Opt::FontBigger),
         (pick, Opt::FontPick),
-        (row(scale(408)), Opt::StatusBar),
+        (RECT { right: (w - scale(8)) / 2, ..row(scale(408)) }, Opt::TabsScroll),
+        (RECT { left: (w + scale(8)) / 2, ..row(scale(408)) }, Opt::TabsRows),
+        (row(scale(508)), Opt::StatusBar),
         (close, Opt::Close),
     ]
 }
@@ -209,6 +214,15 @@ pub(crate) fn show_options() {
         GetWindowRect(a.main, &mut m);
         let x = m.left + (m.right - m.left - w) / 2;
         let y = m.top + (m.bottom - m.top - h) / 3;
+        // all of it on the screen, whatever the size of the main window
+        let mut mi: MONITORINFO = zeroed();
+        mi.cbSize = size_of::<MONITORINFO>() as u32;
+        let (x, y) = if GetMonitorInfoW(MonitorFromWindow(a.main, MONITOR_DEFAULTTONEAREST), &mut mi) != 0 {
+            let s = mi.rcWork;
+            (x.min(s.right - w).max(s.left), y.min(s.bottom - h).max(s.top))
+        } else {
+            (x, y)
+        };
         o.hwnd = CreateWindowExW(0, class.as_ptr(), wide("옵션").as_ptr(), style, x, y, w, h, a.main, null_mut(), hinst, null());
         if o.hwnd.is_null() {
             return;
@@ -270,7 +284,8 @@ unsafe fn paint_options(hwnd: HWND) {
         DeleteObject(preview as _);
     }
 
-    text(mem, a.fonts.bold, "상태 바", &line(scale(372), scale(24)), C_TEXT, ONE_LINE);
+    text(mem, a.fonts.bold, "탭이 많을 때", &line(scale(372), scale(24)), C_TEXT, ONE_LINE);
+    text(mem, a.fonts.bold, "상태 바", &line(scale(472), scale(24)), C_TEXT, ONE_LINE);
 
     for (r, opt) in option_rects(rc.right, rc.bottom) {
         let hovered = o.hover == opt;
@@ -287,7 +302,11 @@ unsafe fn paint_options(hwnd: HWND) {
             continue;
         }
         let check = opt == Opt::StatusBar; // a checkbox; the others are radios
-        let on = if check { a.status_bar } else { a.utf8_console == (opt == Opt::CpUtf8) };
+        let on = match opt {
+            Opt::StatusBar => a.status_bar,
+            Opt::TabsScroll | Opt::TabsRows => a.tabs_multi == (opt == Opt::TabsRows),
+            _ => a.utf8_console == (opt == Opt::CpUtf8),
+        };
         round_rect(mem, &r, scale(10), if hovered { C_CARD_HOVER } else { C_CARD }, Some(if on { C_ACCENT } else { C_CARD_EDGE }));
         let d = scale(16);
         let cx = r.left + scale(16);
@@ -306,6 +325,8 @@ unsafe fn paint_options(hwnd: HWND) {
         }
         let (title, sub) = match opt {
             Opt::StatusBar => ("하단 상태 바 보이기", "CPU · 메모리 · 디스크 사용량과 시계를 창 아래 얇은 줄에 표시"),
+            Opt::TabsScroll => ("한 줄로 두고 스크롤", "탭 위에서 휠, 양쪽 화살표"),
+            Opt::TabsRows => ("여러 줄로 보기", "탭 줄이 아래로 늘어남"),
             Opt::CpUtf8 => ("UTF-8", "코드페이지 65001. UTF-8로 찍는 Java·Tomcat·node 로그에 맞음"),
             _ => ("시스템 기본 (CP949)", "Windows 기본값. 예전 프로그램·배치 파일이 CP949로 찍을 때"),
         };
@@ -366,6 +387,12 @@ unsafe extern "system" fn options_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPA
                 Opt::FontSmaller => change_font_size(-1),
                 Opt::FontBigger => change_font_size(1),
                 Opt::FontPick => font_menu(),
+                o @ (Opt::TabsScroll | Opt::TabsRows) => {
+                    app().tabs_multi = o == Opt::TabsRows;
+                    save_settings();
+                    layout();
+                    refresh();
+                }
                 Opt::StatusBar => {
                     let a = app();
                     a.status_bar = !a.status_bar;

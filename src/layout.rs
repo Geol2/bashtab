@@ -33,8 +33,19 @@ pub(crate) fn frame_thickness() -> i32 {
     }
 }
 
-pub(crate) fn bar_h() -> i32 {
+/// Height of the title bar row: the first row of tabs and the buttons.
+fn title_h() -> i32 {
     scale(40)
+}
+
+/// Each further row of tabs.
+fn row_h() -> i32 {
+    scale(34)
+}
+
+/// The tab bar, with all its rows.
+pub(crate) fn bar_h() -> i32 {
+    title_h() + (strip().rows - 1) * row_h()
 }
 
 /// Gap above the tabs; it stays draggable like a title bar.
@@ -58,16 +69,178 @@ pub(crate) fn tabs_left() -> i32 {
     scale(8)
 }
 
-pub(crate) fn tab_w() -> i32 {
-    let n = app().tabs.len().max(1) as i32;
-    let avail = client_rect().right - tabs_left() - plus_w() - menu_w() - 3 * caption_w() - 2 * cmds_btn_w() - scale(60);
-    (avail / n).clamp(scale(72), scale(220))
+/// Sizes the tab strip is worked out from, in pixels.
+struct TabSizes {
+    left: i32,
+    avail: i32,    // room for tabs in a row
+    min: i32,      // tabs shrink to this before they scroll or wrap
+    narrow: i32,   // and to this when there would be more than `max_rows`
+    max: i32,
+    arrow: i32,
+    max_rows: i32,
+}
+
+/// How the tabs are arranged.
+#[derive(Debug, PartialEq)]
+pub(crate) struct Strip {
+    left: i32,
+    pub(crate) w: i32, // of every tab
+    pub(crate) cols: i32,
+    pub(crate) rows: i32,
+    pub(crate) fixed: usize, // leading (pinned) tabs that don't scroll
+    /// Left and right edge of the part that scrolls, if the tabs don't fit.
+    pub(crate) view: Option<(i32, i32)>,
+}
+
+impl Strip {
+    fn new(tabs: usize, pinned: usize, multi: bool, z: &TabSizes) -> Strip {
+        let n = tabs.max(1) as i32;
+        let w = (z.avail / n).clamp(z.min, z.max);
+        let one_row = Strip { left: z.left, w, cols: n, rows: 1, fixed: 0, view: None };
+        if n * w <= z.avail || n == 1 {
+            return one_row;
+        }
+        if multi {
+            let cols = (z.avail / z.min).max((n + z.max_rows - 1) / z.max_rows.max(1));
+            let cols = cols.min(z.avail / z.narrow).max(1);
+            let w = (z.avail / cols).clamp(z.narrow, z.max);
+            return Strip { w, cols, rows: (n + cols - 1) / cols, ..one_row };
+        }
+        // pinned tabs stay put as long as one more tab fits beside them
+        let fixed = if pinned as i32 * w + 2 * z.arrow + w <= z.avail { pinned } else { 0 };
+        let from = z.left + fixed as i32 * w + z.arrow;
+        Strip { fixed, view: Some((from, (z.left + z.avail - z.arrow).max(from))), ..one_row }
+    }
+
+    /// The scrolling part, for a tab that is in it.
+    pub(crate) fn view_of(&self, i: usize) -> Option<(i32, i32)> {
+        self.view.filter(|_| i >= self.fixed)
+    }
+
+    fn max_scroll(&self, tabs: usize) -> i32 {
+        self.view.map_or(0, |(l, r)| ((tabs - self.fixed) as i32 * self.w - (r - l)).max(0))
+    }
+
+    /// The scroll position nearest to `scroll` that shows all of tab `i`.
+    fn reveal(&self, i: usize, scroll: i32) -> i32 {
+        let Some((l, r)) = self.view_of(i) else { return scroll };
+        let x = (i - self.fixed) as i32 * self.w;
+        scroll.max(x + self.w - (r - l)).min(x)
+    }
+
+    /// Left edge and row of tab `i`.
+    fn place(&self, i: usize, scroll: i32) -> (i32, i32) {
+        match self.view_of(i) {
+            Some((l, _)) => (l + (i - self.fixed) as i32 * self.w - scroll, 0),
+            None => (self.left + i as i32 % self.cols * self.w, i as i32 / self.cols),
+        }
+    }
+
+    /// The slot at `x` in `row` for tab `i` being dragged (may be past the end).
+    fn slot(&self, i: usize, x: i32, row: i32, scroll: i32) -> usize {
+        match self.view_of(i) {
+            Some((l, _)) => self.fixed + (x - l + scroll).div_euclid(self.w).max(0) as usize,
+            None => {
+                let col = (x - self.left).div_euclid(self.w).clamp(0, self.cols - 1);
+                (row.clamp(0, self.rows - 1) * self.cols + col) as usize
+            }
+        }
+    }
+
+    /// Leftmost and rightmost position to draw tab `i` at while dragged.
+    pub(crate) fn drag_range(&self, i: usize) -> (i32, i32) {
+        match self.view_of(i) {
+            Some((l, r)) => (l, (r - self.w).max(l)),
+            None => {
+                let n = if self.view.is_some() { self.fixed as i32 } else { self.cols };
+                (self.left, self.left + (n - 1).max(0) * self.w)
+            }
+        }
+    }
+}
+
+pub(crate) fn pinned_tabs() -> usize {
+    app().tabs.iter().filter(|t| t.pinned).count()
+}
+
+/// Room for tabs between the left edge and the buttons on the right.
+fn tabs_avail() -> i32 {
+    client_rect().right - tabs_left() - plus_w() - menu_w() - 3 * caption_w() - 2 * cmds_btn_w() - scale(60)
+}
+
+pub(crate) fn strip() -> Strip {
+    let a = app();
+    let z = TabSizes {
+        left: tabs_left(),
+        avail: tabs_avail(),
+        min: scale(120),
+        narrow: scale(72),
+        max: scale(220),
+        arrow: arrow_w(),
+        max_rows: (client_rect().bottom / 3 / row_h()).max(1),
+    };
+    Strip::new(a.tabs.len(), pinned_tabs(), a.tabs_multi, &z)
+}
+
+fn arrow_w() -> i32 {
+    scale(22)
+}
+
+fn tabs_scroll(s: &Strip) -> i32 {
+    app().tabs_scroll.clamp(0, s.max_scroll(app().tabs.len()))
+}
+
+/// Scroll the row of tabs; false if they all fit.
+pub(crate) fn scroll_tabs(px: i32) -> bool {
+    let s = strip();
+    if s.view.is_none() {
+        return false;
+    }
+    app().tabs_scroll = tabs_scroll(&s) + px;
+    app().tabs_scroll = tabs_scroll(&s);
+    true
+}
+
+/// Click on an arrow beside the tabs: scroll by what is showing, less one tab.
+pub(crate) fn page_tabs(dir: i32) {
+    let s = strip();
+    let (l, r) = s.view.unwrap_or_default();
+    scroll_tabs(dir * (r - l - s.w).max(s.w));
+}
+
+/// Scroll so that tab `i` is in view.
+pub(crate) fn reveal_tab(i: usize) {
+    let s = strip();
+    app().tabs_scroll = s.reveal(i, tabs_scroll(&s));
+}
+
+/// The arrows beside a row of tabs that scrolls, and whether there is more
+/// to see that way.
+pub(crate) fn tab_arrows() -> Option<[(RECT, Hit, bool); 2]> {
+    let s = strip();
+    let (l, r) = s.view?;
+    let (at, end) = (tabs_scroll(&s), s.max_scroll(app().tabs.len()));
+    let rc = |left| RECT { left, top: tab_top(), right: left + arrow_w(), bottom: title_h() };
+    Some([(rc(l - arrow_w()), Hit::TabsLeft, at > 0), (rc(r), Hit::TabsRight, at < end)])
 }
 
 pub(crate) fn tab_rect(i: usize) -> RECT {
-    let w = tab_w();
-    let x = tabs_left() + i as i32 * w;
-    RECT { left: x, top: tab_top(), right: x + w, bottom: bar_h() }
+    let s = strip();
+    let (x, row) = s.place(i, tabs_scroll(&s));
+    let bottom = title_h() + row * row_h();
+    let top = if row == 0 { tab_top() } else { bottom - scale(32) };
+    RECT { left: x, top, right: x + s.w, bottom }
+}
+
+/// Where tab `i` belongs when dragged so that its center is at (x, y).
+/// Pinned tabs stay among themselves.
+pub(crate) fn drag_slot(i: usize, x: i32, y: i32) -> usize {
+    let a = app();
+    let s = strip();
+    let row = (y - title_h()).div_euclid(row_h()) + 1;
+    let pinned = pinned_tabs();
+    let (from, to) = if a.tabs[i].pinned { (0, pinned) } else { (pinned, a.tabs.len()) };
+    s.slot(i, x, row, tabs_scroll(&s)).clamp(from, to.max(from + 1) - 1)
 }
 
 pub(crate) fn close_rect(r: &RECT) -> RECT {
@@ -77,11 +250,23 @@ pub(crate) fn close_rect(r: &RECT) -> RECT {
     RECT { left: right - s, top: cy - s / 2, right, bottom: cy + s / 2 }
 }
 
+/// New tab button, after the last tab.
 pub(crate) fn plus_rect() -> RECT {
-    let x = tabs_left() + app().tabs.len() as i32 * tab_w() + scale(4);
-    let cy = (tab_top() + bar_h()) / 2;
-    let h = scale(28);
-    RECT { left: x, top: cy - h / 2, right: x + plus_w(), bottom: cy + h / 2 }
+    let s = strip();
+    let last = match s.view {
+        Some(_) => tabs_left() + tabs_avail(),
+        None => tabs_left() + (app().tabs.len() as i32 - (s.rows - 1) * s.cols) * s.w,
+    };
+    let x = last + scale(4);
+    let r = button_row();
+    let down = (s.rows - 1) * row_h();
+    RECT { left: x, top: r.top + down, right: x + plus_w(), bottom: r.bottom + down }
+}
+
+/// Top and bottom of the buttons in the title bar row.
+fn button_row() -> RECT {
+    let cy = (tab_top() + title_h()) / 2;
+    RECT { left: 0, top: cy - scale(14), right: 0, bottom: cy + scale(14) }
 }
 
 pub(crate) fn menu_rect() -> RECT {
@@ -96,8 +281,7 @@ fn cmds_btn_w() -> i32 {
 /// Command panel toggle, left of the caption buttons.
 pub(crate) fn cmds_btn_rect() -> RECT {
     let right = caption_rect(0).left - scale(8);
-    let p = plus_rect();
-    RECT { left: right - cmds_btn_w(), right, ..p }
+    RECT { left: right - cmds_btn_w(), right, ..button_row() }
 }
 
 /// Pane layout button, left of the command panel toggle.
@@ -143,10 +327,10 @@ pub(crate) fn wheel_px(rest: &mut i32, delta: i32, notch: i32) -> i32 {
     px
 }
 
-/// Minimize, maximize/restore, close: right-aligned, full bar height.
+/// Minimize, maximize/restore, close: right-aligned, as high as the first row.
 pub(crate) fn caption_rect(n: i32) -> RECT {
     let right = client_rect().right - (2 - n) * caption_w();
-    RECT { left: right - caption_w(), top: 0, right, bottom: bar_h() }
+    RECT { left: right - caption_w(), top: 0, right, bottom: title_h() }
 }
 
 pub(crate) fn inside(r: &RECT, x: i32, y: i32) -> bool {
@@ -182,10 +366,18 @@ pub(crate) fn hit(x: i32, y: i32) -> Hit {
             return h;
         }
     }
-    for i in 0..a.tabs.len() {
-        let r = tab_rect(i);
+    for (r, h, _) in tab_arrows().into_iter().flatten() {
         if inside(&r, x, y) {
-            return if inside(&close_rect(&r), x, y) { Hit::Close(i) } else { Hit::Tab(i) };
+            return h;
+        }
+    }
+    let s = strip();
+    for (i, t) in a.tabs.iter().enumerate() {
+        let r = tab_rect(i);
+        let shown = s.view_of(i).is_none_or(|(l, right)| x >= l && x < right);
+        if shown && inside(&r, x, y) {
+            // a pinned tab has a pin there instead
+            return if !t.pinned && inside(&close_rect(&r), x, y) { Hit::Close(i) } else { Hit::Tab(i) };
         }
     }
     if inside(&plus_rect(), x, y) {
@@ -358,6 +550,13 @@ pub(crate) fn layout() {
     if unsafe { IsIconic(a.main) } != 0 || rc.right < scale(100) || rc.bottom - top < scale(40) {
         return;
     }
+    // follow the active tab, but leave the row where the user scrolled it when
+    // something else (a terminal starting up, say) brought us here
+    let seen = (a.active, a.tabs.len(), rc.right);
+    if a.tabs_seen != seen {
+        a.tabs_seen = seen;
+        reveal_tab(a.active);
+    }
     let area = term_area();
     unsafe {
         for (i, t) in a.tabs.iter().enumerate() {
@@ -392,6 +591,69 @@ mod tests {
         assert_eq!(scroll_thumb(0, 400, 200, 24), Some((0, 100)));
         assert_eq!(scroll_thumb(999, 400, 200, 24), Some((100, 100)), "ends at the bottom");
         assert_eq!(scroll_thumb(0, 100_000, 200, 24), Some((0, 24)));
+    }
+
+    const Z: TabSizes = TabSizes { left: 8, avail: 750, min: 120, narrow: 72, max: 220, arrow: 22, max_rows: 6 };
+
+    #[test]
+    fn tabs_that_fit_stay_in_one_row() {
+        for multi in [false, true] {
+            let s = Strip::new(2, 1, multi, &Z);
+            assert_eq!((s.w, s.rows, s.view), (220, 1, None));
+            assert_eq!(s.place(1, 0), (228, 0));
+            let s = Strip::new(6, 0, multi, &Z);
+            assert_eq!((s.w, s.rows, s.view), (125, 1, None));
+            assert_eq!(s.max_scroll(6), 0);
+        }
+        assert_eq!(Strip::new(0, 0, false, &Z).rows, 1, "no tabs while closing");
+        assert_eq!(Strip::new(1, 0, false, &TabSizes { avail: -300, ..Z }).view, None, "minimized");
+    }
+
+    #[test]
+    fn many_tabs_scroll_beside_the_pinned_ones() {
+        let s = Strip::new(10, 2, false, &Z);
+        assert_eq!((s.w, s.rows, s.fixed, s.view), (120, 1, 2, Some((270, 736))));
+        assert_eq!(s.max_scroll(10), 8 * 120 - 466);
+        assert_eq!(s.place(1, 300), (128, 0), "pinned tabs don't move");
+        assert_eq!(s.place(2, 300), (-30, 0));
+        // going to a tab scrolls just enough to show it
+        assert_eq!(s.reveal(9, 0), s.max_scroll(10));
+        assert_eq!(s.reveal(2, 400), 0);
+        assert_eq!(s.reveal(3, 100), 100, "already in view");
+        assert_eq!(s.reveal(0, 100), 100);
+        // so many pinned tabs that nothing else would fit: they scroll too
+        let s = Strip::new(10, 6, false, &Z);
+        assert_eq!((s.fixed, s.view), (0, Some((30, 736))));
+    }
+
+    #[test]
+    fn many_tabs_wrap_into_rows() {
+        let s = Strip::new(13, 2, true, &Z);
+        assert_eq!((s.w, s.cols, s.rows, s.view), (125, 6, 3, None));
+        assert_eq!(s.place(6, 0), (8, 1));
+        assert_eq!(s.place(12, 0), (8, 2));
+        // narrower tabs rather than too many rows, but not too narrow
+        let s = Strip::new(40, 0, true, &TabSizes { max_rows: 4, ..Z });
+        assert_eq!((s.w, s.cols, s.rows), (75, 10, 4));
+        let s = Strip::new(20, 0, true, &TabSizes { avail: 190, max_rows: 3, ..Z });
+        assert_eq!((s.w, s.cols, s.rows), (95, 2, 10));
+        let s = Strip::new(3, 0, true, &TabSizes { avail: 20, ..Z });
+        assert_eq!((s.w, s.cols, s.rows), (72, 1, 3));
+    }
+
+    #[test]
+    fn dragged_tabs_find_their_slot() {
+        let s = Strip::new(10, 2, false, &Z);
+        assert_eq!(s.slot(5, 271, 0, 0), 2);
+        assert_eq!(s.slot(5, 271, 0, 120), 3);
+        assert_eq!(s.slot(5, 0, 0, 0), 2, "left of the scrolling part");
+        assert_eq!(s.slot(0, 200, 0, 300), 1, "a pinned tab ignores the scroll");
+        assert_eq!((s.drag_range(0), s.drag_range(5)), ((8, 128), (270, 616)));
+        let s = Strip::new(13, 0, true, &Z);
+        assert_eq!(s.slot(0, 140, 1, 0), 7);
+        assert_eq!(s.slot(0, 9999, 9, 0), 17, "the caller limits it to the tabs there are");
+        assert_eq!(s.slot(0, -50, -3, 0), 0);
+        assert_eq!(s.drag_range(0), (8, 8 + 5 * 125));
     }
 
     #[test]
