@@ -8,6 +8,7 @@ use windows_sys::Win32::Graphics::Gdi::*;
 use windows_sys::Win32::UI::WindowsAndMessaging::*;
 
 use crate::app::*;
+use crate::closing::close_panes;
 use crate::folders::*;
 use crate::layout::*;
 use crate::paint::*;
@@ -198,7 +199,7 @@ fn split_cmd(i: usize, cmd: usize) -> bool {
         MENU_PANE_CLOSE => {
             if n > 1 {
                 let j = t.focus.min(n - 1);
-                t.panes[j].close(); // poll() drops it once it exits
+                close_panes(&[t.panes[j].child.id()]);
             }
         }
         MENU_PANE_EVEN => {

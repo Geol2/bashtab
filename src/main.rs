@@ -6,6 +6,7 @@
 //! by the tab strip (Chrome style).
 
 mod app;
+mod closing;
 mod commands;
 mod convert;
 mod convert_ui;
@@ -73,6 +74,7 @@ const HK_NEXT: i32 = 3;
 const HK_PREV: i32 = 4;
 const HK_NEW_WSL: i32 = 5;
 const HK_PANE_ADD: i32 = 6;
+const HK_QUIT: i32 = 7;
 const HK_TAB: i32 = 10; // HK_TAB + 1..=9
 
 /// Mouse wheel at a client position; false if nothing there scrolls.
@@ -105,6 +107,7 @@ fn hotkeys() -> Vec<(i32, u32, u32)> {
         (HK_NEW_WSL, ctrl_shift, 'L' as u32),
         (HK_PANE_ADD, ctrl_shift, 'D' as u32),
         (HK_CLOSE, ctrl_shift, 'W' as u32),
+        (HK_QUIT, MOD_ALT | MOD_NOREPEAT, VK_F4 as u32), // mintty would close one pane without asking
         (HK_NEXT, MOD_CONTROL, VK_TAB as u32),
         (HK_PREV, MOD_CONTROL | MOD_SHIFT, VK_TAB as u32),
     ];
@@ -150,6 +153,9 @@ fn on_hotkey(id: i32) {
             }
         }
         HK_CLOSE => quick_close(a.active),
+        HK_QUIT => unsafe {
+            PostMessageW(a.main, WM_CLOSE, 0, 0);
+        },
         HK_NEXT => cycle(1),
         HK_PREV => cycle(-1),
         _ if id > HK_TAB && id <= HK_TAB + 9 => {
@@ -493,15 +499,21 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
             SetWindowPos(hwnd, null_mut(), r.left, r.top, r.right - r.left, r.bottom - r.top, SWP_NOZORDER | SWP_NOACTIVATE);
             return 0;
         }
-        // First close: ask each mintty to close so it hangs up bash (killing
-        // mintty would orphan bash); the window goes away once the poll timer
-        // sees every tab gone. Closing again while that is pending forces it.
+        // First close: ask once if anything runs, then have each mintty close so
+        // it hangs up bash (killing mintty would orphan bash); the window goes
+        // away once the poll timer sees every tab gone. Closing again while that
+        // is pending forces it.
         WM_CLOSE => {
             if a.closing {
                 for t in a.tabs.iter_mut() {
                     t.kill_tree();
                 }
                 DestroyWindow(hwnd);
+                return 0;
+            }
+            let pids: Vec<u32> = a.tabs.iter().flat_map(|t| &t.panes).map(|p| p.child.id()).collect();
+            if !closing::confirm(&pids) {
+                focus_active();
                 return 0;
             }
             a.closing = true;

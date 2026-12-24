@@ -17,6 +17,7 @@ use windows_sys::Win32::UI::Input::KeyboardAndMouse::*;
 use windows_sys::Win32::UI::WindowsAndMessaging::*;
 
 use crate::app::*;
+use crate::closing::close_panes;
 use crate::commands::*;
 use crate::folders::*;
 use crate::layout::*;
@@ -50,7 +51,7 @@ impl Pane {
             let _ = self.child.kill();
         }
     }
-    /// Ask mintty to close (it hangs up bash, or asks first if something runs).
+    /// Tell mintty to close; it hangs up bash. See closing.rs for asking first.
     pub(crate) fn close(&mut self) {
         if self.hwnd.is_null() {
             self.kill_tree();
@@ -171,6 +172,7 @@ fn spawn_pane(profile: Profile, cwd: Option<&str>) -> Option<Pane> {
         cmd.env_clear().envs(env);
     }
     cmd.args(["--nodaemon", "-w", "hide", "-B", "void", "-o", "SwitchShortcuts=no", "-o", "CtrlShiftShortcuts=yes"])
+        .args(["-o", "ConfirmExit=no"]) // closing.rs asks, once for all windows
         .args(["-t", profile.label()]);
     if !a.term_font.is_empty() {
         cmd.args(["-o", &format!("Font={}", a.term_font), "-o", &format!("FontHeight={}", a.term_size)]);
@@ -296,16 +298,18 @@ pub(crate) fn split_tab(i: usize, n: usize) {
         // keep the focused pane, close the rest from the end
         let keep = t.focus.min(t.panes.len() - 1);
         let mut extra = t.panes.len() - n;
+        let mut close = Vec::new();
         for j in (0..t.panes.len()).rev() {
             if extra == 0 {
                 break;
             }
             if j != keep {
-                t.panes[j].close();
+                close.push(t.panes[j].child.id());
                 extra -= 1;
             }
         }
-        return; // poll() drops them as they exit
+        close_panes(&close);
+        return;
     }
     while t.panes.len() < n {
         let Some(p) = spawn_pane(profile.clone(), cwd.as_deref()) else { break };
@@ -488,9 +492,8 @@ pub(crate) fn close_tab(i: usize) {
     if t.is_home() {
         remove_tab(i);
     } else {
-        for p in &mut t.panes {
-            p.close();
-        }
+        let pids: Vec<u32> = t.panes.iter().map(|p| p.child.id()).collect();
+        close_panes(&pids);
     }
 }
 
