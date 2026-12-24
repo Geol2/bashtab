@@ -9,6 +9,7 @@ mod convert;
 mod pdf;
 mod repos;
 mod repos_view;
+mod win;
 
 use std::mem::{size_of, zeroed};
 use std::os::windows::io::AsRawHandle;
@@ -33,6 +34,9 @@ use windows_sys::Win32::UI::Input::KeyboardAndMouse::*;
 use windows_sys::Win32::UI::Shell::*;
 use windows_sys::Win32::UI::WindowsAndMessaging::*;
 
+use win::*;
+use win::{WM_MOUSELEAVE, WM_NCMOUSELEAVE};
+
 /// Startup script that replaces /etc/profile without spawning processes.
 const FAST_RC: &str = include_str!("../fast-rc.sh");
 
@@ -42,17 +46,17 @@ const HK_CLOSE: i32 = 2;
 const HK_NEXT: i32 = 3;
 const HK_PREV: i32 = 4;
 const HK_NEW_WSL: i32 = 5;
-const MENU_GIT: usize = 1;
+pub(crate) const MENU_GIT: usize = 1;
 const MENU_HOME: usize = 2;
-const MENU_REMOVE: usize = 3;
+pub(crate) const MENU_REMOVE: usize = 3;
 const MENU_RESTART: usize = 4;
 const MENU_KILL: usize = 5;
 const MENU_CLOSE: usize = 6;
-const MENU_FONT_DEFAULT: usize = 7;
-const MENU_ADD_FAV: usize = 8;
-const MENU_RUN: usize = 9;
-const MENU_TYPE: usize = 10;
-const MENU_EDIT_CMDS: usize = 11;
+pub(crate) const MENU_FONT_DEFAULT: usize = 7;
+pub(crate) const MENU_ADD_FAV: usize = 8;
+pub(crate) const MENU_RUN: usize = 9;
+pub(crate) const MENU_TYPE: usize = 10;
+pub(crate) const MENU_EDIT_CMDS: usize = 11;
 const MENU_SPLIT1: usize = 12;
 const MENU_SPLIT2: usize = 13;
 const MENU_SPLIT4: usize = 14;
@@ -60,45 +64,43 @@ const MENU_PANE_ADD: usize = 15;
 const MENU_PANE_CLOSE: usize = 16;
 const MENU_PANE_EVEN: usize = 17;
 const MENU_OPTIONS: usize = 18;
-const MENU_CONVERT: usize = 19; // MENU_CONVERT + index into Tool::ALL
+pub(crate) const MENU_CONVERT: usize = 19; // MENU_CONVERT + index into Tool::ALL
 const HK_PANE_ADD: i32 = 6;
-const MAX_PANES: usize = 6;
-const MENU_FONT: usize = 1000; // MENU_FONT + font index
-const MENU_WSL: usize = 100; // MENU_WSL + distro index
+pub(crate) const MAX_PANES: usize = 6;
+pub(crate) const MENU_FONT: usize = 1000; // MENU_FONT + font index
+pub(crate) const MENU_WSL: usize = 100; // MENU_WSL + distro index
 const MENU_GO: usize = 2000; // MENU_GO + index into jump_folders()
-const MENU_GO_TAB: usize = 3000; // MENU_GO_TAB + tab index
+pub(crate) const MENU_GO_TAB: usize = 3000; // MENU_GO_TAB + tab index
 const HK_TAB: i32 = 10; // HK_TAB + 1..=9
-// not exported by windows-sys
-const WM_MOUSELEAVE: u32 = 0x02A3;
-const WM_NCMOUSELEAVE: u32 = 0x02A2;
 
-const fn rgb(r: u8, g: u8, b: u8) -> u32 {
+pub(crate) const fn rgb(r: u8, g: u8, b: u8) -> u32 {
     r as u32 | (g as u32) << 8 | (b as u32) << 16
 }
-const C_BAR: u32 = rgb(32, 32, 32);
-const C_ACTIVE: u32 = rgb(14, 14, 16); // active tab + home background
-const C_HOVER: u32 = rgb(46, 46, 50);
+
+pub(crate) const C_BAR: u32 = rgb(32, 32, 32);
+pub(crate) const C_ACTIVE: u32 = rgb(14, 14, 16); // active tab + home background
+pub(crate) const C_HOVER: u32 = rgb(46, 46, 50);
 const C_CLOSE_HOVER: u32 = rgb(80, 80, 84);
 const C_CAPTION_CLOSE: u32 = rgb(196, 43, 28);
-const C_SEP: u32 = rgb(62, 62, 66);
-const C_ACCENT: u32 = rgb(241, 78, 50);
-const C_TEXT: u32 = rgb(240, 240, 240);
-const C_DIM: u32 = rgb(150, 150, 156);
-const C_FAINT: u32 = rgb(100, 100, 106);
+pub(crate) const C_SEP: u32 = rgb(62, 62, 66);
+pub(crate) const C_ACCENT: u32 = rgb(241, 78, 50);
+pub(crate) const C_TEXT: u32 = rgb(240, 240, 240);
+pub(crate) const C_DIM: u32 = rgb(150, 150, 156);
+pub(crate) const C_FAINT: u32 = rgb(100, 100, 106);
 const C_TERM_BG: u32 = rgb(0, 0, 0);
 const C_WSL: u32 = rgb(170, 110, 230);
-const C_CARD: u32 = rgb(28, 28, 32);
-const C_CARD_HOVER: u32 = rgb(40, 40, 46);
-const C_CARD_EDGE: u32 = rgb(48, 48, 54);
+pub(crate) const C_CARD: u32 = rgb(28, 28, 32);
+pub(crate) const C_CARD_HOVER: u32 = rgb(40, 40, 46);
+pub(crate) const C_CARD_EDGE: u32 = rgb(48, 48, 54);
 
 #[derive(Clone, PartialEq)]
-enum Profile {
+pub(crate) enum Profile {
     GitBash,
     Wsl(String), // distribution name
 }
 
 impl Profile {
-    fn label(&self) -> &str {
+    pub(crate) fn label(&self) -> &str {
         match self {
             Profile::GitBash => "Git Bash",
             Profile::Wsl(d) => d,
@@ -107,21 +109,21 @@ impl Profile {
 }
 
 /// One terminal: a mintty process and its window.
-struct Pane {
-    profile: Profile,
-    child: Child,
-    hwnd: HWND, // mintty window, null until it shows up
+pub(crate) struct Pane {
+    pub(crate) profile: Profile,
+    pub(crate) child: Child,
+    pub(crate) hwnd: HWND, // mintty window, null until it shows up
     // Job object holding mintty and everything started in it, so a
     // force-kill also takes down native programs (java, node, …) that
     // msys signals don't reach. Null if the job could not be set up.
     job: HANDLE,
-    title: String,
+    pub(crate) title: String,
     started: Instant,
 }
 
 impl Pane {
     /// Kill mintty and every process started from this pane.
-    fn kill_tree(&mut self) {
+    pub(crate) fn kill_tree(&mut self) {
         if !self.job.is_null() {
             unsafe { TerminateJobObject(self.job, 1) };
         } else {
@@ -129,7 +131,7 @@ impl Pane {
         }
     }
     /// Ask mintty to close (it hangs up bash, or asks first if something runs).
-    fn close(&mut self) {
+    pub(crate) fn close(&mut self) {
         if self.hwnd.is_null() {
             self.kill_tree();
         } else {
@@ -147,39 +149,39 @@ impl Drop for Pane {
 }
 
 /// A home tab has no panes; a terminal tab shows 1 to MAX_PANES panes.
-struct Tab {
-    panes: Vec<Pane>,
-    focus: usize, // pane that has (or last had) the keyboard
-    xs: Vec<f32>, // column borders as fractions of the width (empty = even)
-    ys: Vec<f32>, // per column, where its two panes meet (empty = halves)
-    repos: Option<i32>, // home tab showing the repository list, scrolled this far
+pub(crate) struct Tab {
+    pub(crate) panes: Vec<Pane>,
+    pub(crate) focus: usize, // pane that has (or last had) the keyboard
+    pub(crate) xs: Vec<f32>, // column borders as fractions of the width (empty = even)
+    pub(crate) ys: Vec<f32>, // per column, where its two panes meet (empty = halves)
+    pub(crate) repos: Option<i32>, // home tab showing the repository list, scrolled this far
 }
 
 impl Tab {
-    fn home() -> Tab {
+    pub(crate) fn home() -> Tab {
         Tab { panes: Vec::new(), focus: 0, xs: Vec::new(), ys: Vec::new(), repos: None }
     }
-    fn is_home(&self) -> bool {
+    pub(crate) fn is_home(&self) -> bool {
         self.panes.is_empty()
     }
-    fn pane(&self) -> Option<&Pane> {
+    pub(crate) fn pane(&self) -> Option<&Pane> {
         self.panes.get(self.focus).or(self.panes.first())
     }
-    fn profile(&self) -> Option<&Profile> {
+    pub(crate) fn profile(&self) -> Option<&Profile> {
         self.pane().map(|p| &p.profile)
     }
     /// Window of the focused pane; null for home or while starting.
-    fn hwnd(&self) -> HWND {
+    pub(crate) fn hwnd(&self) -> HWND {
         self.pane().map_or(null_mut(), |p| p.hwnd)
     }
-    fn title(&self) -> &str {
+    pub(crate) fn title(&self) -> &str {
         match self.pane() {
             None => "새 탭",
             Some(p) if p.title.is_empty() => p.profile.label(),
             Some(p) => &p.title,
         }
     }
-    fn kill_tree(&mut self) {
+    pub(crate) fn kill_tree(&mut self) {
         for p in &mut self.panes {
             p.kill_tree();
         }
@@ -211,7 +213,7 @@ fn resume_process(pid: u32) {
 }
 
 #[derive(Clone, Copy, PartialEq)]
-enum Hit {
+pub(crate) enum Hit {
     None,
     Tab(usize),
     Close(usize),
@@ -231,13 +233,13 @@ enum Hit {
 /// A draggable border: between columns `k` and `k+1`, or between the two
 /// panes stacked in column `c`.
 #[derive(Clone, Copy, PartialEq)]
-enum Sash {
+pub(crate) enum Sash {
     Col(usize),
     Row(usize),
 }
 
 #[derive(Clone)]
-enum HomeItem {
+pub(crate) enum HomeItem {
     Profile(Profile),
     Fav(usize),
     AddFav,
@@ -252,102 +254,84 @@ enum HomeItem {
     Repo(usize), // index into App::repos.list
 }
 
-struct Fonts {
-    ui: HFONT,
-    bold: HFONT,
-    title: HFONT,
-    small: HFONT,
-    mono: HFONT,
-    icons: HFONT,
+pub(crate) struct Fonts {
+    pub(crate) ui: HFONT,
+    pub(crate) bold: HFONT,
+    pub(crate) title: HFONT,
+    pub(crate) small: HFONT,
+    pub(crate) mono: HFONT,
+    pub(crate) icons: HFONT,
 }
 
-struct App {
-    main: HWND,
-    tabs: Vec<Tab>,
-    active: usize,
-    mintty: String,
-    wsl: String,
-    distros: Vec<String>, // default distribution first
-    favorites: Vec<String>,
-    recent: Vec<String>, // most recent first
-    repos: repos_view::Repos,
-    cmds: Vec<(String, String)>, // (name, command) from commands.txt
-    cmds_mtime: Option<std::time::SystemTime>,
-    cmds_open: bool, // panel shown beside terminal tabs
-    cmds_scroll: i32, // may be past the end; read it with cmds_scroll()
-    wheel_rest: i32, // wheel movement too small to scroll a pixel yet
+pub(crate) struct App {
+    pub(crate) main: HWND,
+    pub(crate) tabs: Vec<Tab>,
+    pub(crate) active: usize,
+    pub(crate) mintty: String,
+    pub(crate) wsl: String,
+    pub(crate) distros: Vec<String>, // default distribution first
+    pub(crate) favorites: Vec<String>,
+    pub(crate) recent: Vec<String>, // most recent first
+    pub(crate) repos: repos_view::Repos,
+    pub(crate) cmds: Vec<(String, String)>, // (name, command) from commands.txt
+    pub(crate) cmds_mtime: Option<std::time::SystemTime>,
+    pub(crate) cmds_open: bool, // panel shown beside terminal tabs
+    pub(crate) cmds_scroll: i32, // may be past the end; read it with cmds_scroll()
+    pub(crate) wheel_rest: i32, // wheel movement too small to scroll a pixel yet
     // Git Bash panes switch their console to code page 65001, so Windows
     // programs (java, …) that print UTF-8 show up right instead of being read
     // as the system code page (949 on Korean Windows).
-    utf8_console: bool,
-    status_bar: bool, // thin bar at the bottom with CPU, memory, disk, clock
-    stats: Stats,
-    term_font: String, // passed to mintty as Font=; empty = mintty's own setting
-    term_size: i32,    // points, mintty FontHeight=
-    rc: String,
-    home: String,
-    data_dir: PathBuf,
-    dpi: u32,
-    fonts: Fonts,
-    icon_face: &'static str,
-    hover: Hit,
-    pressed: Hit,
-    tracking: bool,
-    tracking_nc: bool,
-    closing: bool, // window close requested, waiting for tabs to exit
-    focused: bool,
-    home_items: Vec<(RECT, HomeItem)>, // rebuilt on every paint of the home tab
-    drag: Option<Drag>,
-    resize: Option<Sash>, // pane border being dragged
-    converting: Option<Tool>, // the image conversion running (one at a time)
+    pub(crate) utf8_console: bool,
+    pub(crate) status_bar: bool, // thin bar at the bottom with CPU, memory, disk, clock
+    pub(crate) stats: Stats,
+    pub(crate) term_font: String, // passed to mintty as Font=; empty = mintty's own setting
+    pub(crate) term_size: i32,    // points, mintty FontHeight=
+    pub(crate) rc: String,
+    pub(crate) home: String,
+    pub(crate) data_dir: PathBuf,
+    pub(crate) dpi: u32,
+    pub(crate) fonts: Fonts,
+    pub(crate) icon_face: &'static str,
+    pub(crate) hover: Hit,
+    pub(crate) pressed: Hit,
+    pub(crate) tracking: bool,
+    pub(crate) tracking_nc: bool,
+    pub(crate) closing: bool, // window close requested, waiting for tabs to exit
+    pub(crate) focused: bool,
+    pub(crate) home_items: Vec<(RECT, HomeItem)>, // rebuilt on every paint of the home tab
+    pub(crate) drag: Option<Drag>,
+    pub(crate) resize: Option<Sash>, // pane border being dragged
+    pub(crate) converting: Option<Tool>, // the image conversion running (one at a time)
 }
 
 /// A tab being dragged to a new position.
-struct Drag {
-    idx: usize,  // current index of the dragged tab
-    grab: i32,   // cursor x minus the tab's left edge at press
-    start: i32,  // cursor x at press
-    x: i32,      // latest cursor x
-    moving: bool, // past the drag threshold
+pub(crate) struct Drag {
+    pub(crate) idx: usize,  // current index of the dragged tab
+    pub(crate) grab: i32,   // cursor x minus the tab's left edge at press
+    pub(crate) start: i32,  // cursor x at press
+    pub(crate) x: i32,      // latest cursor x
+    pub(crate) moving: bool, // past the drag threshold
     // The tab that was showing before the press (by its first pane's pid,
     // since indices shift while tabs move): dragging down onto the terminal
     // shows it again, and dropping there splits it with the dragged tab.
-    into: Option<u32>,
-    drop: Option<usize>, // pane index the dragged panes would be inserted at
+    pub(crate) into: Option<u32>,
+    pub(crate) drop: Option<usize>, // pane index the dragged panes would be inserted at
 }
 
 // Single-threaded Win32 UI; the window procedure is the only user.
-static mut APP: *mut App = null_mut();
+pub(crate) static mut APP: *mut App = null_mut();
 
-fn app() -> &'static mut App {
+pub(crate) fn app() -> &'static mut App {
     unsafe { &mut *APP }
 }
 
-fn wide(s: &str) -> Vec<u16> {
-    s.encode_utf16().chain(Some(0)).collect()
-}
-
-fn scale(v: i32) -> i32 {
+pub(crate) fn scale(v: i32) -> i32 {
     v * app().dpi as i32 / 96
-}
-
-fn reg_string(key: HKEY, sub: &str, val: &str) -> Option<String> {
-    let mut buf = [0u16; 520];
-    let mut len = (buf.len() * 2) as u32;
-    let sub = wide(sub);
-    let val = wide(val);
-    let ok = unsafe {
-        RegGetValueW(key, sub.as_ptr(), val.as_ptr(), RRF_RT_REG_SZ, null_mut(), buf.as_mut_ptr() as _, &mut len)
-    } == ERROR_SUCCESS;
-    ok.then(|| {
-        let end = buf.iter().position(|&c| c == 0).unwrap_or(buf.len());
-        String::from_utf16_lossy(&buf[..end])
-    })
 }
 
 /// Installed WSL distributions (default first), read from the registry
 /// so no wsl.exe process is needed.
-fn wsl_distros() -> Vec<String> {
+pub(crate) fn wsl_distros() -> Vec<String> {
     let mut out = Vec::new();
     unsafe {
         let base = wide(r"Software\Microsoft\Windows\CurrentVersion\Lxss");
@@ -421,7 +405,7 @@ fn can_write_dac(path: &Path) -> bool {
 /// Before starting a WSL tab, offer to take ownership of a disk image WSL
 /// could not mount (one UAC prompt). Declining just starts the tab, which
 /// then shows WSL's own error.
-fn ensure_wsl_access(distro: &str) {
+pub(crate) fn ensure_wsl_access(distro: &str) {
     let Some(vhdx) = wsl_vhdx(distro) else { return };
     if can_write_dac(&vhdx) {
         return;
@@ -516,16 +500,20 @@ fn mintty_path(git: &str) -> String {
 }
 
 const GIT_URL: &str = "https://gitforwindows.org";
+
 /// winget arguments that install Git for Windows. No --accept-* flags: if
 /// winget needs the user to agree to something, it asks in its own window.
 const WINGET_GIT: [&str; 6] = ["install", "--id", "Git.Git", "-e", "--source", "winget"];
 
 /// winget's own exit codes for "this package is already installed".
 const WINGET_ALREADY_INSTALLED: u32 = 0x8A15_0061;
+
 const WINGET_NO_UPDATE: u32 = 0x8A15_002B;
+
 /// The console window was closed (or Ctrl+C) before winget finished:
 /// winget's own code when it catches the signal, or Windows' when not.
 const WINGET_CTRL_SIGNAL: u32 = 0x8A15_0005;
+
 const STATUS_CONTROL_C_EXIT: u32 = 0xC000_013A;
 
 /// What to tell the user when winget ran but Git still isn't found.
@@ -592,7 +580,7 @@ fn run_winget(exe: &Path, args: &[&str]) -> Option<u32> {
 /// mintty.exe of Git for Windows. If Git is missing, offer to install it
 /// with winget (in a console window the user can watch and answer), or to
 /// open the download page when winget isn't there. None = quit.
-fn find_or_install_mintty() -> Option<String> {
+pub(crate) fn find_or_install_mintty() -> Option<String> {
     let mintty = mintty_path(&git_dir());
     if Path::new(&mintty).exists() {
         return Some(mintty);
@@ -638,7 +626,7 @@ fn find_or_install_mintty() -> Option<String> {
 
 /// Windows 11 ships "Segoe Fluent Icons"; Windows 10 has "Segoe MDL2 Assets"
 /// with the same code points for the caption glyphs.
-fn icon_face() -> &'static str {
+pub(crate) fn icon_face() -> &'static str {
     let fonts = r"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Fonts";
     if reg_string(HKEY_LOCAL_MACHINE, fonts, "Segoe Fluent Icons (TrueType)").is_some() {
         "Segoe Fluent Icons"
@@ -647,26 +635,8 @@ fn icon_face() -> &'static str {
     }
 }
 
-fn dlog(s: &str) {
-    use std::io::Write;
-    if std::env::var_os("BASHTAB_LOG").is_some() {
-        let p = Path::new(&std::env::var("LOCALAPPDATA").unwrap_or_default()).join("bashtab").join("debug.log");
-        if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(p) {
-            let _ = writeln!(f, "{s}");
-        }
-    }
-}
-
-fn message_box(text: &str) {
-    unsafe {
-        MessageBoxW(app().main, wide(text).as_ptr(), wide("bashtab").as_ptr(), MB_ICONERROR);
-    }
-}
-
-// ---- settings -------------------------------------------------------------
-
 const DEFAULT_FONT: &str = "Consolas";
-const DEFAULT_FONT_SIZE: i32 = 11;
+pub(crate) const DEFAULT_FONT_SIZE: i32 = 11;
 const MIN_FONT_SIZE: i32 = 6;
 const MAX_FONT_SIZE: i32 = 32;
 
@@ -675,7 +645,7 @@ fn settings_file() -> PathBuf {
 }
 
 /// `key=value` lines; unknown keys are ignored.
-fn load_settings() {
+pub(crate) fn load_settings() {
     let a = app();
     a.term_font = DEFAULT_FONT.into();
     a.term_size = DEFAULT_FONT_SIZE;
@@ -697,7 +667,7 @@ fn load_settings() {
     }
 }
 
-fn save_settings() {
+pub(crate) fn save_settings() {
     let a = app();
     let text = format!(
         "font={}\nfont_size={}\ncommands_panel={}\nutf8_console={}\nstatus_bar={}\n",
@@ -705,8 +675,6 @@ fn save_settings() {
     );
     let _ = std::fs::write(settings_file(), text);
 }
-
-// ---- frequently used commands -----------------------------------------------
 
 const DEFAULT_COMMANDS: &str = "\
 # bashtab 자주 쓰는 명령: 한 줄에 하나씩 적어요.
@@ -722,7 +690,7 @@ fn commands_file() -> PathBuf {
 }
 
 /// Reload commands.txt when it changed (checked from the poll timer).
-fn load_commands() {
+pub(crate) fn load_commands() {
     let a = app();
     let path = commands_file();
     if !path.exists() {
@@ -749,11 +717,11 @@ fn load_commands() {
     refresh();
 }
 
-fn edit_commands() {
+pub(crate) fn edit_commands() {
     let _ = Command::new("notepad.exe").arg(commands_file()).spawn();
 }
 
-fn toggle_commands() {
+pub(crate) fn toggle_commands() {
     let a = app();
     a.cmds_open = !a.cmds_open;
     save_settings();
@@ -761,14 +729,14 @@ fn toggle_commands() {
     refresh();
 }
 
-fn run_command(i: usize, run: bool) {
+pub(crate) fn run_command(i: usize, run: bool) {
     let a = app();
     let Some((_, cmd)) = a.cmds.get(i).cloned() else { return };
     type_in_tab(a.active, &cmd, run);
     focus_active();
 }
 
-fn command_menu(i: usize) {
+pub(crate) fn command_menu(i: usize) {
     let items = vec![
         (MENU_RUN, "실행".to_string()),
         (MENU_TYPE, "입력만 하기 (Enter 없이)".into()),
@@ -816,7 +784,7 @@ fn mono_fonts() -> Vec<String> {
 }
 
 /// Font picker: "mintty default" plus every installed monospace font.
-fn font_menu() {
+pub(crate) fn font_menu() {
     let a = app();
     let fonts = mono_fonts();
     let mut items = vec![(MENU_FONT_DEFAULT, "mintty 기본 설정 사용 (~/.minttyrc)".to_string()), (0, String::new())];
@@ -843,20 +811,18 @@ fn font_menu() {
     refresh();
 }
 
-fn change_font_size(delta: i32) {
+pub(crate) fn change_font_size(delta: i32) {
     let a = app();
     a.term_size = (a.term_size + delta).clamp(MIN_FONT_SIZE, MAX_FONT_SIZE);
     save_settings();
     refresh();
 }
 
-// ---- favorites ------------------------------------------------------------
-
 fn favorites_file() -> PathBuf {
     app().data_dir.join("favorites.txt")
 }
 
-fn load_favorites() -> Vec<String> {
+pub(crate) fn load_favorites() -> Vec<String> {
     std::fs::read_to_string(favorites_file())
         .unwrap_or_default()
         .lines()
@@ -870,7 +836,7 @@ fn save_favorites() {
     let _ = std::fs::write(favorites_file(), app().favorites.join("\n"));
 }
 
-fn add_favorite(path: &str) {
+pub(crate) fn add_favorite(path: &str) {
     let a = app();
     let path = path.trim_end_matches(['\\', '/']).to_string();
     let path = if path.ends_with(':') { format!("{path}\\") } else { path };
@@ -881,8 +847,6 @@ fn add_favorite(path: &str) {
     }
 }
 
-// ---- recent folders -------------------------------------------------------
-
 const MAX_RECENT: usize = 4;
 
 fn recent_file() -> PathBuf {
@@ -890,11 +854,11 @@ fn recent_file() -> PathBuf {
 }
 
 /// Log that fast-rc.sh appends to (one MSYS path per `cd`).
-fn recent_log() -> PathBuf {
+pub(crate) fn recent_log() -> PathBuf {
     app().data_dir.join("recent.log")
 }
 
-fn load_recent() -> Vec<String> {
+pub(crate) fn load_recent() -> Vec<String> {
     std::fs::read_to_string(recent_file())
         .unwrap_or_default()
         .lines()
@@ -909,7 +873,7 @@ fn save_recent() {
 }
 
 /// MSYS path (/d/work, /usr/bin, //host/share) to a Windows path.
-fn msys_to_windows(p: &str) -> String {
+pub(crate) fn msys_to_windows(p: &str) -> String {
     let b = p.as_bytes();
     if b.len() >= 2 && b[0] == b'/' && b[1].is_ascii_alphabetic() && (b.len() == 2 || b[2] == b'/') {
         let rest = p[2..].trim_start_matches('/').replace('/', "\\");
@@ -924,7 +888,7 @@ fn msys_to_windows(p: &str) -> String {
 }
 
 /// Fold the folders bash logged since last time into the recent list.
-fn update_recent() {
+pub(crate) fn update_recent() {
     let a = app();
     let log = recent_log();
     let Ok(text) = std::fs::read_to_string(&log) else { return };
@@ -941,14 +905,14 @@ fn update_recent() {
     save_recent();
 }
 
-fn pick_folder() {
+pub(crate) fn pick_folder() {
     if let Some(dir) = browse_folder("즐겨찾기에 추가할 폴더를 고르세요", None) {
         add_favorite(&dir);
     }
 }
 
 /// The folder picker, starting at `initial` if given; None on cancel.
-fn browse_folder(title: &str, initial: Option<&Path>) -> Option<String> {
+pub(crate) fn browse_folder(title: &str, initial: Option<&Path>) -> Option<String> {
     /// Selects the folder in `data` (a NUL-terminated UTF-16 path) once the
     /// dialog is up.
     unsafe extern "system" fn start_at(hwnd: HWND, msg: u32, _: LPARAM, data: LPARAM) -> i32 {
@@ -982,7 +946,7 @@ fn browse_folder(title: &str, initial: Option<&Path>) -> Option<String> {
     }
 }
 
-fn folder_name(path: &str) -> &str {
+pub(crate) fn folder_name(path: &str) -> &str {
     let t = path.trim_end_matches(['\\', '/']);
     match t.rfind(['\\', '/']) {
         Some(i) if i + 1 < t.len() => &t[i + 1..],
@@ -990,9 +954,7 @@ fn folder_name(path: &str) -> &str {
     }
 }
 
-// ---- geometry -------------------------------------------------------------
-
-fn client_rect() -> RECT {
+pub(crate) fn client_rect() -> RECT {
     unsafe {
         let mut rc: RECT = zeroed();
         GetClientRect(app().main, &mut rc);
@@ -1000,19 +962,19 @@ fn client_rect() -> RECT {
     }
 }
 
-fn is_maximized() -> bool {
+pub(crate) fn is_maximized() -> bool {
     unsafe { IsZoomed(app().main) != 0 }
 }
 
 /// Thickness of the (now client-side) top resize border.
-fn frame_thickness() -> i32 {
+pub(crate) fn frame_thickness() -> i32 {
     unsafe {
         let dpi = app().dpi;
         GetSystemMetricsForDpi(SM_CYFRAME, dpi) + GetSystemMetricsForDpi(SM_CXPADDEDBORDER, dpi)
     }
 }
 
-fn bar_h() -> i32 {
+pub(crate) fn bar_h() -> i32 {
     scale(40)
 }
 
@@ -1033,24 +995,24 @@ fn menu_w() -> i32 {
     scale(22)
 }
 
-fn tabs_left() -> i32 {
+pub(crate) fn tabs_left() -> i32 {
     scale(8)
 }
 
-fn tab_w() -> i32 {
+pub(crate) fn tab_w() -> i32 {
     let n = app().tabs.len().max(1) as i32;
     let avail = client_rect().right - tabs_left() - plus_w() - menu_w() - 3 * caption_w() - 2 * cmds_btn_w() - scale(60);
     (avail / n).clamp(scale(72), scale(220))
 }
 
-fn tab_rect(i: usize) -> RECT {
+pub(crate) fn tab_rect(i: usize) -> RECT {
     let w = tab_w();
     let x = tabs_left() + i as i32 * w;
     RECT { left: x, top: tab_top(), right: x + w, bottom: bar_h() }
 }
 
 /// Where tab `i` is drawn: its slot, or under the cursor while dragged.
-fn drawn_tab_rect(i: usize) -> RECT {
+pub(crate) fn drawn_tab_rect(i: usize) -> RECT {
     let r = tab_rect(i);
     match &app().drag {
         Some(d) if d.moving && d.idx == i => {
@@ -1064,7 +1026,7 @@ fn drawn_tab_rect(i: usize) -> RECT {
 
 /// Follow the cursor while dragging a tab, moving it to the slot under
 /// its center; below the tab bar, offer to split the tab shown before.
-fn drag_tab(x: i32, y: i32) {
+pub(crate) fn drag_tab(x: i32, y: i32) {
     let a = app();
     let n = a.tabs.len();
     let Some(d) = a.drag.as_mut() else { return };
@@ -1137,7 +1099,7 @@ fn drag_into(x: i32, y: i32) {
 }
 
 /// Move the dragged tab's panes into the tab it was dropped on.
-fn drop_tab() {
+pub(crate) fn drop_tab() {
     let a = app();
     let Some(d) = a.drag.take() else { return };
     drop_overlay(None);
@@ -1163,7 +1125,7 @@ fn drop_tab() {
 
 /// Translucent accent box over the terminal marking where a dropped tab
 /// goes; it has to be its own window to show above the mintty children.
-fn drop_overlay(r: Option<RECT>) {
+pub(crate) fn drop_overlay(r: Option<RECT>) {
     static mut OVERLAY: HWND = null_mut();
     unsafe {
         let a = app();
@@ -1199,21 +1161,21 @@ fn drop_overlay(r: Option<RECT>) {
     }
 }
 
-fn close_rect(r: &RECT) -> RECT {
+pub(crate) fn close_rect(r: &RECT) -> RECT {
     let s = scale(20);
     let cy = (r.top + r.bottom) / 2;
     let right = r.right - scale(8);
     RECT { left: right - s, top: cy - s / 2, right, bottom: cy + s / 2 }
 }
 
-fn plus_rect() -> RECT {
+pub(crate) fn plus_rect() -> RECT {
     let x = tabs_left() + app().tabs.len() as i32 * tab_w() + scale(4);
     let cy = (tab_top() + bar_h()) / 2;
     let h = scale(28);
     RECT { left: x, top: cy - h / 2, right: x + plus_w(), bottom: cy + h / 2 }
 }
 
-fn menu_rect() -> RECT {
+pub(crate) fn menu_rect() -> RECT {
     let p = plus_rect();
     RECT { left: p.right, right: p.right + menu_w(), ..p }
 }
@@ -1223,25 +1185,25 @@ fn cmds_btn_w() -> i32 {
 }
 
 /// Command panel toggle, left of the caption buttons.
-fn cmds_btn_rect() -> RECT {
+pub(crate) fn cmds_btn_rect() -> RECT {
     let right = caption_rect(0).left - scale(8);
     let p = plus_rect();
     RECT { left: right - cmds_btn_w(), right, ..p }
 }
 
 /// Pane layout button, left of the command panel toggle.
-fn split_btn_rect() -> RECT {
+pub(crate) fn split_btn_rect() -> RECT {
     let c = cmds_btn_rect();
     RECT { left: c.left - scale(4) - cmds_btn_w(), right: c.left - scale(4), ..c }
 }
 
-fn cmds_visible() -> bool {
+pub(crate) fn cmds_visible() -> bool {
     let a = app();
     a.cmds_open && a.tabs.get(a.active).is_some_and(|t| !t.is_home())
 }
 
 /// The command panel on the right of terminal tabs.
-fn cmds_panel() -> RECT {
+pub(crate) fn cmds_panel() -> RECT {
     let rc = client_rect();
     let w = scale(240).min(rc.right / 2);
     RECT { left: rc.right - w, top: bar_h(), right: rc.right, bottom: body_bottom() }
@@ -1252,23 +1214,23 @@ fn status_h() -> i32 {
 }
 
 /// Bottom of the area under the tab bar (the status bar is below it).
-fn body_bottom() -> i32 {
+pub(crate) fn body_bottom() -> i32 {
     client_rect().bottom - status_h()
 }
 
-fn status_rect() -> RECT {
+pub(crate) fn status_rect() -> RECT {
     let rc = client_rect();
     RECT { left: 0, top: rc.bottom - status_h(), right: rc.right, bottom: rc.bottom }
 }
 
-fn cmd_edit_rect() -> RECT {
+pub(crate) fn cmd_edit_rect() -> RECT {
     let p = cmds_panel();
     let top = p.top + scale(10);
     RECT { left: p.right - scale(12) - scale(52), top, right: p.right - scale(12), bottom: top + scale(26) }
 }
 
 /// The part of the panel below its title, where the commands scroll.
-fn cmds_list() -> RECT {
+pub(crate) fn cmds_list() -> RECT {
     let p = cmds_panel();
     RECT { top: (p.top + scale(42)).min(p.bottom), ..p }
 }
@@ -1280,18 +1242,18 @@ fn cmds_height() -> i32 {
 
 /// How far the commands are scrolled, kept inside the list: the window may
 /// have grown or commands.txt become shorter since the wheel was turned.
-fn cmds_scroll() -> i32 {
+pub(crate) fn cmds_scroll() -> i32 {
     let l = cmds_list();
     clamp_scroll(app().cmds_scroll, cmds_height(), l.bottom - l.top)
 }
 
-fn clamp_scroll(scroll: i32, total: i32, view: i32) -> i32 {
+pub(crate) fn clamp_scroll(scroll: i32, total: i32, view: i32) -> i32 {
     scroll.clamp(0, (total - view).max(0))
 }
 
 /// Top and height of the scroll bar's thumb inside a `view` high track, or
 /// None when everything fits.
-fn scroll_thumb(scroll: i32, total: i32, view: i32, min: i32) -> Option<(i32, i32)> {
+pub(crate) fn scroll_thumb(scroll: i32, total: i32, view: i32, min: i32) -> Option<(i32, i32)> {
     if total <= view || view <= 0 {
         return None;
     }
@@ -1301,7 +1263,7 @@ fn scroll_thumb(scroll: i32, total: i32, view: i32, min: i32) -> Option<(i32, i3
 
 /// Pixels to scroll for a wheel message. Touchpads send many small steps, so
 /// what doesn't make a whole pixel is kept for the next one.
-fn wheel_px(rest: &mut i32, delta: i32, notch: i32) -> i32 {
+pub(crate) fn wheel_px(rest: &mut i32, delta: i32, notch: i32) -> i32 {
     *rest += delta * notch;
     let px = *rest / 120;
     *rest -= px * 120;
@@ -1321,23 +1283,23 @@ fn on_wheel(delta: i32, x: i32, y: i32) -> bool {
     y >= bar_h() && repos_view::wheel(delta)
 }
 
-fn cmd_row(i: usize) -> RECT {
+pub(crate) fn cmd_row(i: usize) -> RECT {
     let p = cmds_panel();
     let top = p.top + scale(46) + i as i32 * scale(52) - cmds_scroll();
     RECT { left: p.left + scale(10), top, right: p.right - scale(10), bottom: top + scale(46) }
 }
 
 /// Minimize, maximize/restore, close: right-aligned, full bar height.
-fn caption_rect(n: i32) -> RECT {
+pub(crate) fn caption_rect(n: i32) -> RECT {
     let right = client_rect().right - (2 - n) * caption_w();
     RECT { left: right - caption_w(), top: 0, right, bottom: bar_h() }
 }
 
-fn inside(r: &RECT, x: i32, y: i32) -> bool {
+pub(crate) fn inside(r: &RECT, x: i32, y: i32) -> bool {
     x >= r.left && x < r.right && y >= r.top && y < r.bottom
 }
 
-fn hit(x: i32, y: i32) -> Hit {
+pub(crate) fn hit(x: i32, y: i32) -> Hit {
     let a = app();
     if y >= bar_h() {
         if cmds_visible() && inside(&cmds_panel(), x, y) {
@@ -1387,11 +1349,9 @@ fn hit(x: i32, y: i32) -> Hit {
     Hit::None
 }
 
-// ---- tabs -----------------------------------------------------------------
-
 /// Start a terminal. `slot` is a home tab to turn into the terminal;
 /// with `None` a new tab is appended.
-fn start_term(slot: Option<usize>, profile: Profile, cwd: Option<&str>) {
+pub(crate) fn start_term(slot: Option<usize>, profile: Profile, cwd: Option<&str>) {
     let Some(pane) = spawn_pane(profile, cwd) else { return };
     let a = app();
     let tab = Tab { panes: vec![pane], focus: 0, xs: Vec::new(), ys: Vec::new(), repos: None };
@@ -1532,7 +1492,7 @@ fn pane_cwd(p: &Pane) -> Option<String> {
 
 /// Show tab `i` as `n` panes (1..=MAX_PANES): new panes start the focused
 /// pane's shell in its folder; extra panes are asked to close.
-fn split_tab(i: usize, n: usize) {
+pub(crate) fn split_tab(i: usize, n: usize) {
     let n = n.clamp(1, MAX_PANES);
     let a = app();
     let Some(t) = a.tabs.get_mut(i) else { return };
@@ -1604,7 +1564,7 @@ fn grid_lines(t: &Tab, area: &RECT) -> (Vec<usize>, Vec<i32>, Vec<i32>) {
 }
 
 /// Where each pane of `t` goes in `area`, column by column, `gap` apart.
-fn pane_rects(t: &Tab, area: &RECT, gap: i32) -> Vec<RECT> {
+pub(crate) fn pane_rects(t: &Tab, area: &RECT, gap: i32) -> Vec<RECT> {
     let g = gap / 2;
     let (counts, xb, yb) = grid_lines(t, area);
     let last = counts.len().saturating_sub(1);
@@ -1642,7 +1602,7 @@ fn sash_at(x: i32, y: i32) -> Option<Sash> {
 }
 
 /// Move border `s` of the active tab to the cursor, keeping panes usable.
-fn resize_to(s: Sash, x: i32, y: i32) {
+pub(crate) fn resize_to(s: Sash, x: i32, y: i32) {
     let a = app();
     let area = term_area();
     let Some(t) = a.tabs.get_mut(a.active) else { return };
@@ -1672,27 +1632,27 @@ fn resize_to(s: Sash, x: i32, y: i32) {
     refresh();
 }
 
-fn sash_cursor(s: Sash) {
+pub(crate) fn sash_cursor(s: Sash) {
     let c = if matches!(s, Sash::Col(_)) { IDC_SIZEWE } else { IDC_SIZENS };
     unsafe { SetCursor(LoadCursorW(null_mut(), c)) };
 }
 
 /// Area under the tab bar that terminal panes share.
-fn term_area() -> RECT {
+pub(crate) fn term_area() -> RECT {
     let rc = client_rect();
     let right = if cmds_visible() { cmds_panel().left } else { rc.right };
     RECT { left: 0, top: bar_h(), right, bottom: body_bottom() }
 }
 
-fn pane_gap() -> i32 {
+pub(crate) fn pane_gap() -> i32 {
     scale(6)
 }
 
-fn spawn_tab(profile: Profile) {
+pub(crate) fn spawn_tab(profile: Profile) {
     start_term(None, profile, None);
 }
 
-fn new_home_tab() {
+pub(crate) fn new_home_tab() {
     let a = app();
     a.distros = wsl_distros();
     a.tabs.push(Tab::home());
@@ -1742,7 +1702,7 @@ fn window_title(hwnd: HWND) -> String {
     String::from_utf16_lossy(&buf[..n.max(0) as usize]).trim_end().to_string()
 }
 
-fn layout() {
+pub(crate) fn layout() {
     let a = app();
     let rc = client_rect();
     let top = bar_h();
@@ -1774,7 +1734,7 @@ fn layout() {
 
 /// Make the active tab's mintty windows repaint, in case they missed a
 /// paint while the window was covered or minimized.
-fn redraw_active() {
+pub(crate) fn redraw_active() {
     let a = app();
     let Some(t) = a.tabs.get(a.active) else { return };
     for p in t.panes.iter().filter(|p| !p.hwnd.is_null()) {
@@ -1782,7 +1742,7 @@ fn redraw_active() {
     }
 }
 
-fn focus_active() {
+pub(crate) fn focus_active() {
     let a = app();
     let Some(t) = a.tabs.get(a.active) else { return };
     unsafe {
@@ -1819,7 +1779,7 @@ fn track_pane_focus() -> bool {
     }
 }
 
-fn activate(i: usize) {
+pub(crate) fn activate(i: usize) {
     let a = app();
     if i >= a.tabs.len() {
         return;
@@ -1833,7 +1793,7 @@ fn activate(i: usize) {
     refresh();
 }
 
-fn spawn_default_wsl() {
+pub(crate) fn spawn_default_wsl() {
     let a = app();
     a.distros = wsl_distros();
     match a.distros.first().cloned() {
@@ -1843,12 +1803,12 @@ fn spawn_default_wsl() {
 }
 
 /// Builds a popup menu, shows it at `pt` (screen) and returns the chosen id.
-unsafe fn popup(items: &[(usize, String)], pt: POINT) -> usize {
+pub(crate) unsafe fn popup(items: &[(usize, String)], pt: POINT) -> usize {
     popup_checked(items, pt, 0)
 }
 
 /// Like `popup`, with a check mark on the item whose id is `checked`.
-unsafe fn popup_checked(items: &[(usize, String)], pt: POINT, checked: usize) -> usize {
+pub(crate) unsafe fn popup_checked(items: &[(usize, String)], pt: POINT, checked: usize) -> usize {
     let m = CreatePopupMenu();
     for (id, label) in items {
         if *id == 0 {
@@ -1863,7 +1823,7 @@ unsafe fn popup_checked(items: &[(usize, String)], pt: POINT, checked: usize) ->
     cmd as usize
 }
 
-fn wsl_menu_items(items: &mut Vec<(usize, String)>, suffix: &str, first_hint: &str) {
+pub(crate) fn wsl_menu_items(items: &mut Vec<(usize, String)>, suffix: &str, first_hint: &str) {
     let a = app();
     if !a.distros.is_empty() {
         items.push((0, String::new()));
@@ -1875,7 +1835,7 @@ fn wsl_menu_items(items: &mut Vec<(usize, String)>, suffix: &str, first_hint: &s
 }
 
 /// Profile picker shown under the ▾ button.
-fn show_menu() {
+pub(crate) fn show_menu() {
     let a = app();
     a.distros = wsl_distros();
     let mut items = vec![(MENU_HOME, "새 탭 (홈)".to_string()), (0, String::new()), (MENU_GIT, "Git Bash\tCtrl+Shift+T".into())];
@@ -1900,8 +1860,6 @@ fn show_menu() {
         _ => {}
     }
 }
-
-// ---- options window ------------------------------------------------------
 
 #[derive(Clone, Copy, PartialEq)]
 enum Opt {
@@ -1960,7 +1918,7 @@ fn font_card(w: i32) -> RECT {
 }
 
 /// Settings window ("옵션" in the ▾ menu). Changes apply right away.
-fn show_options() {
+pub(crate) fn show_options() {
     let o = options();
     unsafe {
         if !o.hwnd.is_null() {
@@ -2176,23 +2134,21 @@ unsafe extern "system" fn options_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPA
     DefWindowProcW(hwnd, msg, wp, lp)
 }
 
-// ---- image conversions: PDF, TIFF, JPG ------------------------------------
-
-const WM_CONVERT_DONE: u32 = WM_APP + 1;
+pub(crate) const WM_CONVERT_DONE: u32 = WM_APP + 1;
 
 /// The image tools on the home tab (and the drop menu).
 #[derive(Clone, Copy, PartialEq, Debug)]
-enum Tool {
+pub(crate) enum Tool {
     Pdf,
     Tiff,
     Jpg,
 }
 
 impl Tool {
-    const ALL: [Tool; 3] = [Tool::Pdf, Tool::Tiff, Tool::Jpg];
+    pub(crate) const ALL: [Tool; 3] = [Tool::Pdf, Tool::Tiff, Tool::Jpg];
 
     /// Card title and message box caption.
-    fn title(self) -> &'static str {
+    pub(crate) fn title(self) -> &'static str {
         match self {
             Tool::Pdf => "PDF 만들기",
             Tool::Tiff => "TIFF 만들기",
@@ -2200,7 +2156,7 @@ impl Tool {
         }
     }
 
-    fn format(self) -> &'static str {
+    pub(crate) fn format(self) -> &'static str {
         match self {
             Tool::Pdf => "PDF",
             Tool::Tiff => "TIFF",
@@ -2229,7 +2185,7 @@ fn name_list(paths: &[PathBuf]) -> String {
     names.join(", ")
 }
 
-fn busy_message(tool: Tool) -> String {
+pub(crate) fn busy_message(tool: Tool) -> String {
     let doing = match tool {
         Tool::Jpg => "JPG로 바꾸는".to_string(),
         _ => format!("{}를 만드는", tool.format()),
@@ -2238,7 +2194,7 @@ fn busy_message(tool: Tool) -> String {
 }
 
 /// An image card on the home tab: pick images, then hand them to `tool`.
-fn pick_images(tool: Tool) {
+pub(crate) fn pick_images(tool: Tool) {
     let a = app();
     if let Some(running) = a.converting {
         message_box(&busy_message(running));
@@ -2292,7 +2248,7 @@ fn file_dialog(ofn: &mut OPENFILENAMEW, save: bool) -> bool {
 
 /// The `files` that really are images (judged by their bytes, not their
 /// names), and the rest; None, after saying so, if none are.
-fn images_of(files: Vec<PathBuf>) -> Option<(Vec<PathBuf>, Vec<PathBuf>)> {
+pub(crate) fn images_of(files: Vec<PathBuf>) -> Option<(Vec<PathBuf>, Vec<PathBuf>)> {
     if files.is_empty() {
         return None;
     }
@@ -2353,7 +2309,7 @@ fn ask_save_path(tool: Tool, images: &[PathBuf]) -> Option<PathBuf> {
 /// Sort `images` by name, ask where the result goes (a file for PDF and
 /// TIFF, a folder for JPG), then convert on a worker thread;
 /// WM_CONVERT_DONE reports back. `skipped` (not images) are only reported.
-fn convert(tool: Tool, mut images: Vec<PathBuf>, skipped: Vec<PathBuf>) {
+pub(crate) fn convert(tool: Tool, mut images: Vec<PathBuf>, skipped: Vec<PathBuf>) {
     let a = app();
     if a.converting.is_some() || images.is_empty() {
         return;
@@ -2371,8 +2327,8 @@ fn convert(tool: Tool, mut images: Vec<PathBuf>, skipped: Vec<PathBuf>) {
     std::thread::spawn(move || {
         let (result, already_jpeg) = match tool {
             Tool::Pdf => (pdf::images_to_pdf(&images, &out), Vec::new()),
-            Tool::Tiff => (convert::images_to_tiff(&images, &out), Vec::new()),
-            Tool::Jpg => match convert::images_to_jpgs(&images, &out) {
+            Tool::Tiff => (crate::convert::images_to_tiff(&images, &out), Vec::new()),
+            Tool::Jpg => match crate::convert::images_to_jpgs(&images, &out) {
                 Ok(r) => (Ok(r.made.len()), r.already_jpeg),
                 Err(e) => (Err(e), Vec::new()),
             },
@@ -2382,7 +2338,7 @@ fn convert(tool: Tool, mut images: Vec<PathBuf>, skipped: Vec<PathBuf>) {
     });
 }
 
-fn convert_done() {
+pub(crate) fn convert_done() {
     let a = app();
     a.converting = None;
     refresh();
@@ -2419,7 +2375,7 @@ fn convert_done() {
 }
 
 /// Right-click menu on a favorite folder, a recent one or a repository.
-fn folder_menu(item: HomeItem) {
+pub(crate) fn folder_menu(item: HomeItem) {
     let a = app();
     let path = match item {
         HomeItem::Fav(f) => a.favorites.get(f).cloned(),
@@ -2487,7 +2443,7 @@ fn folder_menu(item: HomeItem) {
 
 /// Make the shell in terminal tab `i` (its focused pane) cd to `path` by
 /// typing the command.
-fn cd_in_tab(i: usize, path: &str) {
+pub(crate) fn cd_in_tab(i: usize, path: &str) {
     let Some(t) = app().tabs.get(i) else { return };
     let dir = match t.profile() {
         Some(Profile::GitBash) => path.replace('\\', "/"),
@@ -2506,7 +2462,7 @@ fn cd_in_tab(i: usize, path: &str) {
 
 /// Type `text` on the prompt line of terminal tab `i`'s focused pane
 /// (Ctrl+E Ctrl+U first clears whatever is there), pressing Enter if `run`.
-fn type_in_tab(i: usize, text: &str, run: bool) {
+pub(crate) fn type_in_tab(i: usize, text: &str, run: bool) {
     let Some(t) = app().tabs.get(i) else { return };
     let hwnd = t.hwnd();
     if hwnd.is_null() {
@@ -2519,7 +2475,7 @@ fn type_in_tab(i: usize, text: &str, run: bool) {
 }
 
 /// `path` cut to about `max` characters by dropping the middle.
-fn short_path(path: &str, max: usize) -> String {
+pub(crate) fn short_path(path: &str, max: usize) -> String {
     let chars: Vec<char> = path.chars().collect();
     if chars.len() <= max {
         return path.to_string();
@@ -2530,7 +2486,7 @@ fn short_path(path: &str, max: usize) -> String {
 }
 
 /// Folders offered by the tab menu's "move to": recent first, then favorites.
-fn jump_folders() -> Vec<String> {
+pub(crate) fn jump_folders() -> Vec<String> {
     let a = app();
     update_recent();
     let mut out = a.recent.clone();
@@ -2542,7 +2498,7 @@ fn jump_folders() -> Vec<String> {
     out
 }
 
-fn home_click(i: usize) {
+pub(crate) fn home_click(i: usize) {
     let a = app();
     let Some((_, item)) = a.home_items.get(i).cloned() else { return };
     let slot = Some(a.active);
@@ -2574,7 +2530,7 @@ fn home_click(i: usize) {
     }
 }
 
-fn cycle(delta: isize) {
+pub(crate) fn cycle(delta: isize) {
     let a = app();
     let n = a.tabs.len() as isize;
     if n > 0 {
@@ -2582,7 +2538,7 @@ fn cycle(delta: isize) {
     }
 }
 
-fn close_tab(i: usize) {
+pub(crate) fn close_tab(i: usize) {
     let a = app();
     let Some(t) = a.tabs.get_mut(i) else { return };
     if t.is_home() {
@@ -2596,7 +2552,7 @@ fn close_tab(i: usize) {
 
 /// Kill everything in the tab's focused pane and start the same shell
 /// again in its place.
-fn restart_tab(i: usize) {
+pub(crate) fn restart_tab(i: usize) {
     let a = app();
     let Some(t) = a.tabs.get_mut(i) else { return };
     let j = t.focus.min(t.panes.len().saturating_sub(1));
@@ -2611,7 +2567,7 @@ fn restart_tab(i: usize) {
 }
 
 /// Right-click menu on a tab.
-fn tab_menu(i: usize) {
+pub(crate) fn tab_menu(i: usize) {
     let a = app();
     let Some(t) = a.tabs.get(i) else { return };
     let mut items = Vec::new();
@@ -2709,7 +2665,7 @@ fn split_cmd(i: usize, cmd: usize) -> bool {
 }
 
 /// Layout picker under the split button in the tab bar.
-fn split_menu() {
+pub(crate) fn split_menu() {
     let a = app();
     let Some(t) = a.tabs.get(a.active).filter(|t| !t.is_home()) else { return };
     let mut items = Vec::new();
@@ -2739,7 +2695,7 @@ fn remove_tab(i: usize) {
 }
 
 /// Adopt newly created mintty windows, track titles, drop exited tabs.
-fn poll() {
+pub(crate) fn poll() {
     let a = app();
     let mut changed = false;
     let mut relayout = false;
@@ -2818,9 +2774,7 @@ fn poll() {
     }
 }
 
-// ---- painting -------------------------------------------------------------
-
-fn refresh() {
+pub(crate) fn refresh() {
     let a = app();
     unsafe {
         InvalidateRect(a.main, null(), 0);
@@ -2841,7 +2795,7 @@ unsafe fn make_font(size: i32, weight: i32, face: &str) -> HFONT {
     )
 }
 
-fn update_fonts() {
+pub(crate) fn update_fonts() {
     let a = app();
     unsafe {
         let f = &a.fonts;
@@ -2861,7 +2815,7 @@ fn update_fonts() {
     }
 }
 
-unsafe fn fill(hdc: HDC, r: &RECT, color: u32) {
+pub(crate) unsafe fn fill(hdc: HDC, r: &RECT, color: u32) {
     let b = CreateSolidBrush(color);
     FillRect(hdc, r, b);
     DeleteObject(b as _);
@@ -2885,13 +2839,13 @@ unsafe fn shape(hdc: HDC, color: u32, edge: Option<u32>, draw: impl FnOnce(HDC))
     }
 }
 
-unsafe fn round_rect(hdc: HDC, r: &RECT, radius: i32, color: u32, edge: Option<u32>) {
+pub(crate) unsafe fn round_rect(hdc: HDC, r: &RECT, radius: i32, color: u32, edge: Option<u32>) {
     shape(hdc, color, edge, |dc| {
         RoundRect(dc, r.left, r.top, r.right, r.bottom, radius, radius);
     });
 }
 
-unsafe fn dot(hdc: HDC, x: i32, cy: i32, size: i32, color: u32) {
+pub(crate) unsafe fn dot(hdc: HDC, x: i32, cy: i32, size: i32, color: u32) {
     shape(hdc, color, None, |dc| {
         Ellipse(dc, x, cy - size / 2, x + size + 1, cy + size / 2 + 1);
     });
@@ -2921,7 +2875,7 @@ fn join_hangul(s: &str) -> String {
     out
 }
 
-unsafe fn text(hdc: HDC, font: HFONT, s: &str, r: &RECT, color: u32, fmt: u32) {
+pub(crate) unsafe fn text(hdc: HDC, font: HFONT, s: &str, r: &RECT, color: u32, fmt: u32) {
     // an empty Vec's pointer is dangling; DrawTextW must not see it
     if s.is_empty() {
         return;
@@ -2934,9 +2888,9 @@ unsafe fn text(hdc: HDC, font: HFONT, s: &str, r: &RECT, color: u32, fmt: u32) {
     SelectObject(hdc, old);
 }
 
-const ONE_LINE: u32 = DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX;
+pub(crate) const ONE_LINE: u32 = DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX;
 
-fn profile_color(p: Option<&Profile>) -> u32 {
+pub(crate) fn profile_color(p: Option<&Profile>) -> u32 {
     match p {
         Some(Profile::GitBash) => C_ACCENT,
         Some(Profile::Wsl(_)) => C_WSL,
@@ -3020,13 +2974,11 @@ unsafe fn paint_bar(dc: HDC, rc: &RECT) {
 }
 
 /// Frequently used commands beside a terminal tab: click runs one in it.
-// ---- status bar ------------------------------------------------------------
-
 #[derive(Default)]
-struct Stats {
-    at: Option<Instant>,
+pub(crate) struct Stats {
+    pub(crate) at: Option<Instant>,
     idle: u64, // previous GetSystemTimes totals, for the CPU delta
-    total: u64,
+    pub(crate) total: u64,
     cpu: Option<u32>, // percent busy since the previous sample
     mem_used: u64,
     mem_total: u64,
@@ -3038,7 +2990,7 @@ fn ft(f: &FILETIME) -> u64 {
     (f.dwHighDateTime as u64) << 32 | f.dwLowDateTime as u64
 }
 
-fn sample_stats() {
+pub(crate) fn sample_stats() {
     use windows_sys::Win32::Storage::FileSystem::GetDiskFreeSpaceExW;
     use windows_sys::Win32::System::SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX};
     let st = &mut app().stats;
@@ -3084,7 +3036,7 @@ fn load_color(pct: u32) -> u32 {
 }
 
 /// "label  [meter] value" items left to right, a clock on the right.
-unsafe fn paint_status(dc: HDC, r: &RECT) {
+pub(crate) unsafe fn paint_status(dc: HDC, r: &RECT) {
     use windows_sys::Win32::System::SystemInformation::GetLocalTime;
     let a = app();
     fill(dc, r, C_BAR);
@@ -3141,7 +3093,7 @@ unsafe fn paint_status(dc: HDC, r: &RECT) {
     text(dc, a.fonts.small, &format!("{ampm} {h}:{:02}", t.wMinute), &clock, C_DIM, DT_RIGHT | ONE_LINE);
 }
 
-unsafe fn paint_cmds(dc: HDC) {
+pub(crate) unsafe fn paint_cmds(dc: HDC) {
     let a = app();
     let p = cmds_panel();
     fill(dc, &p, C_BAR);
@@ -3183,21 +3135,21 @@ unsafe fn paint_cmds(dc: HDC) {
 }
 
 /// Thin scroll position marker at `x`, beside a list shown in `view`.
-unsafe fn paint_thumb(dc: HDC, view: &RECT, x: i32, scroll: i32, total: i32) {
+pub(crate) unsafe fn paint_thumb(dc: HDC, view: &RECT, x: i32, scroll: i32, total: i32) {
     if let Some((top, h)) = scroll_thumb(scroll, total, view.bottom - view.top, scale(24)) {
         let r = RECT { left: x, top: view.top + top, right: x + scale(4), bottom: view.top + top + h };
         round_rect(dc, &r, scale(4), C_FAINT, None);
     }
 }
 
-unsafe fn section(dc: HDC, label: &str, x: i32, y: i32, w: i32) {
+pub(crate) unsafe fn section(dc: HDC, label: &str, x: i32, y: i32, w: i32) {
     let a = app();
     text(dc, a.fonts.small, label, &RECT { left: x, top: y, right: x + w, bottom: y + scale(20) }, C_DIM, DT_LEFT | ONE_LINE);
 }
 
 /// The home tab: profile cards, favorite folders and a shortcut cheat sheet.
 /// Clickable areas are recorded in `home_items` for hit testing.
-unsafe fn paint_home(dc: HDC, body: &RECT) {
+pub(crate) unsafe fn paint_home(dc: HDC, body: &RECT) {
     let a = app();
     a.home_items.clear();
     fill(dc, body, C_ACTIVE);
@@ -3403,7 +3355,7 @@ unsafe fn paint_home(dc: HDC, body: &RECT) {
     }
 }
 
-unsafe fn paint(hwnd: HWND) {
+pub(crate) unsafe fn paint(hwnd: HWND) {
     let a = app();
     let mut ps: PAINTSTRUCT = zeroed();
     let hdc = BeginPaint(hwnd, &mut ps);
@@ -3465,8 +3417,6 @@ unsafe fn paint(hwnd: HWND) {
     DeleteDC(mem);
     EndPaint(hwnd, &ps);
 }
-
-// ---- input ----------------------------------------------------------------
 
 fn set_hotkeys(on: bool) {
     let h = app().main;
