@@ -6,6 +6,7 @@
 //! by the tab strip (Chrome style).
 
 mod app;
+mod commands;
 mod convert;
 mod git_setup;
 mod pdf;
@@ -39,6 +40,7 @@ use windows_sys::Win32::UI::Shell::*;
 use windows_sys::Win32::UI::WindowsAndMessaging::*;
 
 use app::*;
+use commands::*;
 use git_setup::*;
 use settings::*;
 use win::*;
@@ -227,86 +229,6 @@ pub(crate) fn icon_face() -> &'static str {
         "Segoe Fluent Icons"
     } else {
         "Segoe MDL2 Assets"
-    }
-}
-
-const DEFAULT_COMMANDS: &str = "\
-# bashtab 자주 쓰는 명령: 한 줄에 하나씩 적어요.
-# [이름] 명령  형식으로 이름을 붙일 수 있어요. 저장하면 바로 반영돼요.
-[상태] git status
-[최근 커밋] git log --oneline --graph -15
-[브랜치] git branch -a
-[당겨오기] git pull
-";
-
-fn commands_file() -> PathBuf {
-    app().data_dir.join("commands.txt")
-}
-
-/// Reload commands.txt when it changed (checked from the poll timer).
-pub(crate) fn load_commands() {
-    let a = app();
-    let path = commands_file();
-    if !path.exists() {
-        let _ = std::fs::write(&path, DEFAULT_COMMANDS);
-    }
-    let mtime = std::fs::metadata(&path).and_then(|m| m.modified()).ok();
-    if mtime == a.cmds_mtime {
-        return;
-    }
-    a.cmds_mtime = mtime;
-    let bytes = std::fs::read(&path).unwrap_or_default();
-    let text = String::from_utf8_lossy(&bytes);
-    a.cmds = text
-        .trim_start_matches('\u{feff}')
-        .lines()
-        .map(str::trim)
-        .filter(|l| !l.is_empty() && !l.starts_with('#'))
-        .map(|l| match l.strip_prefix('[').and_then(|r| r.split_once(']')) {
-            Some((name, cmd)) => (name.trim().to_string(), cmd.trim().to_string()),
-            None => (l.to_string(), l.to_string()),
-        })
-        .filter(|(_, c)| !c.is_empty())
-        .collect();
-    refresh();
-}
-
-pub(crate) fn edit_commands() {
-    let _ = Command::new("notepad.exe").arg(commands_file()).spawn();
-}
-
-pub(crate) fn toggle_commands() {
-    let a = app();
-    a.cmds_open = !a.cmds_open;
-    save_settings();
-    layout();
-    refresh();
-}
-
-pub(crate) fn run_command(i: usize, run: bool) {
-    let a = app();
-    let Some((_, cmd)) = a.cmds.get(i).cloned() else { return };
-    type_in_tab(a.active, &cmd, run);
-    focus_active();
-}
-
-pub(crate) fn command_menu(i: usize) {
-    let items = vec![
-        (MENU_RUN, "실행".to_string()),
-        (MENU_TYPE, "입력만 하기 (Enter 없이)".into()),
-        (0, String::new()),
-        (MENU_EDIT_CMDS, "목록 편집…".into()),
-    ];
-    let cmd = unsafe {
-        let mut pt: POINT = zeroed();
-        GetCursorPos(&mut pt);
-        popup(&items, pt)
-    };
-    match cmd {
-        MENU_RUN => run_command(i, true),
-        MENU_TYPE => run_command(i, false),
-        MENU_EDIT_CMDS => edit_commands(),
-        _ => focus_active(),
     }
 }
 
@@ -689,18 +611,6 @@ pub(crate) fn split_btn_rect() -> RECT {
     RECT { left: c.left - scale(4) - cmds_btn_w(), right: c.left - scale(4), ..c }
 }
 
-pub(crate) fn cmds_visible() -> bool {
-    let a = app();
-    a.cmds_open && a.tabs.get(a.active).is_some_and(|t| !t.is_home())
-}
-
-/// The command panel on the right of terminal tabs.
-pub(crate) fn cmds_panel() -> RECT {
-    let rc = client_rect();
-    let w = scale(240).min(rc.right / 2);
-    RECT { left: rc.right - w, top: bar_h(), right: rc.right, bottom: body_bottom() }
-}
-
 fn status_h() -> i32 {
     if app().status_bar { scale(22) } else { 0 }
 }
@@ -713,30 +623,6 @@ pub(crate) fn body_bottom() -> i32 {
 pub(crate) fn status_rect() -> RECT {
     let rc = client_rect();
     RECT { left: 0, top: rc.bottom - status_h(), right: rc.right, bottom: rc.bottom }
-}
-
-pub(crate) fn cmd_edit_rect() -> RECT {
-    let p = cmds_panel();
-    let top = p.top + scale(10);
-    RECT { left: p.right - scale(12) - scale(52), top, right: p.right - scale(12), bottom: top + scale(26) }
-}
-
-/// The part of the panel below its title, where the commands scroll.
-pub(crate) fn cmds_list() -> RECT {
-    let p = cmds_panel();
-    RECT { top: (p.top + scale(42)).min(p.bottom), ..p }
-}
-
-/// Height of all commands, with the same margin above and below.
-fn cmds_height() -> i32 {
-    app().cmds.len() as i32 * scale(52) + scale(4)
-}
-
-/// How far the commands are scrolled, kept inside the list: the window may
-/// have grown or commands.txt become shorter since the wheel was turned.
-pub(crate) fn cmds_scroll() -> i32 {
-    let l = cmds_list();
-    clamp_scroll(app().cmds_scroll, cmds_height(), l.bottom - l.top)
 }
 
 pub(crate) fn clamp_scroll(scroll: i32, total: i32, view: i32) -> i32 {
@@ -773,12 +659,6 @@ fn on_wheel(delta: i32, x: i32, y: i32) -> bool {
         return true;
     }
     y >= bar_h() && repos_view::wheel(delta)
-}
-
-pub(crate) fn cmd_row(i: usize) -> RECT {
-    let p = cmds_panel();
-    let top = p.top + scale(46) + i as i32 * scale(52) - cmds_scroll();
-    RECT { left: p.left + scale(10), top, right: p.right - scale(10), bottom: top + scale(46) }
 }
 
 /// Minimize, maximize/restore, close: right-aligned, full bar height.
@@ -2310,47 +2190,6 @@ pub(crate) unsafe fn paint_status(dc: HDC, r: &RECT) {
     };
     let clock = RECT { left: r.right - scale(120), right: r.right - scale(12), ..*r };
     text(dc, a.fonts.small, &format!("{ampm} {h}:{:02}", t.wMinute), &clock, C_DIM, DT_RIGHT | ONE_LINE);
-}
-
-pub(crate) unsafe fn paint_cmds(dc: HDC) {
-    let a = app();
-    let p = cmds_panel();
-    fill(dc, &p, C_BAR);
-    fill(dc, &RECT { right: p.left + 1, ..p }, C_SEP);
-    let head = RECT { left: p.left + scale(14), top: p.top + scale(10), right: p.right, bottom: p.top + scale(36) };
-    text(dc, a.fonts.bold, "자주 쓰는 명령", &head, C_TEXT, DT_LEFT | ONE_LINE);
-    let er = cmd_edit_rect();
-    if a.hover == Hit::CmdEdit {
-        round_rect(dc, &er, scale(6), C_HOVER, None);
-    }
-    text(dc, a.fonts.ui, "편집", &er, C_DIM, DT_CENTER | ONE_LINE);
-
-    if a.cmds.is_empty() {
-        let r = RECT { top: p.top + scale(46), bottom: p.top + scale(120), ..cmd_row(0) };
-        let hint = "'편집'을 눌러\n한 줄에 하나씩 적어 주세요";
-        text(dc, a.fonts.small, hint, &r, C_FAINT, DT_CENTER | DT_WORDBREAK | DT_NOPREFIX);
-        return;
-    }
-    let list = cmds_list();
-    let saved = SaveDC(dc);
-    IntersectClipRect(dc, list.left, list.top, list.right, list.bottom);
-    for (i, (name, cmd)) in a.cmds.iter().enumerate() {
-        let r = cmd_row(i);
-        if r.bottom <= list.top {
-            continue;
-        }
-        if r.top >= list.bottom {
-            break;
-        }
-        let hovered = a.hover == Hit::Cmd(i);
-        round_rect(dc, &r, scale(8), if hovered { C_CARD_HOVER } else { C_CARD }, Some(C_CARD_EDGE));
-        let l1 = RECT { left: r.left + scale(12), top: r.top + scale(4), right: r.right - scale(10), bottom: r.top + scale(24) };
-        text(dc, a.fonts.ui, name, &l1, C_TEXT, DT_LEFT | DT_END_ELLIPSIS | ONE_LINE);
-        let l2 = RECT { top: r.top + scale(23), bottom: r.bottom - scale(4), ..l1 };
-        text(dc, a.fonts.mono, cmd, &l2, C_DIM, DT_LEFT | DT_END_ELLIPSIS | ONE_LINE);
-    }
-    RestoreDC(dc, saved);
-    paint_thumb(dc, &list, p.right - scale(7), cmds_scroll(), cmds_height());
 }
 
 /// Thin scroll position marker at `x`, beside a list shown in `view`.
