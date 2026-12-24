@@ -8,7 +8,6 @@ use windows_sys::Win32::System::Registry::*;
 use windows_sys::Win32::UI::WindowsAndMessaging::*;
 
 use crate::app::*;
-use crate::paint::*;
 
 // not exported by windows-sys
 pub(crate) const WM_MOUSELEAVE: u32 = 0x02A3;

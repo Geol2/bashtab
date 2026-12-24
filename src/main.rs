@@ -12,6 +12,7 @@ mod convert_ui;
 mod drag;
 mod folders;
 mod git_setup;
+mod home;
 mod layout;
 mod menu;
 mod paint;
@@ -32,12 +33,7 @@ use windows_sys::Win32::Foundation::*;
 use windows_sys::Win32::Graphics::Dwm::*;
 use windows_sys::Win32::Graphics::Gdi::*;
 use windows_sys::Win32::System::Com::*;
-use windows_sys::Win32::System::Diagnostics::ToolHelp::*;
-use windows_sys::Win32::System::JobObjects::*;
-use windows_sys::Win32::System::Threading::*;
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
-use windows_sys::Win32::System::Registry::*;
-use windows_sys::Win32::UI::Controls::Dialogs::*;
 use windows_sys::Win32::UI::HiDpi::*;
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::*;
 use windows_sys::Win32::UI::Shell::*;
@@ -49,6 +45,7 @@ use convert_ui::*;
 use drag::*;
 use folders::*;
 use git_setup::*;
+use home::*;
 use layout::*;
 use menu::*;
 use paint::*;
@@ -82,246 +79,6 @@ fn on_wheel(delta: i32, x: i32, y: i32) -> bool {
         return true;
     }
     y >= bar_h() && repos_view::wheel(delta)
-}
-
-pub(crate) fn home_click(i: usize) {
-    let a = app();
-    let Some((_, item)) = a.home_items.get(i).cloned() else { return };
-    let slot = Some(a.active);
-    match item {
-        HomeItem::Profile(p) => start_term(slot, p, None),
-        HomeItem::Fav(f) => {
-            if let Some(path) = a.favorites.get(f).cloned() {
-                start_term(slot, Profile::GitBash, Some(&path));
-            }
-        }
-        HomeItem::AddFav => pick_folder(),
-        HomeItem::Recent(r) => {
-            if let Some(path) = a.recent.get(r).cloned() {
-                start_term(slot, Profile::GitBash, Some(&path));
-            }
-        }
-        HomeItem::FontPick => font_menu(),
-        HomeItem::FontSmaller => change_font_size(-1),
-        HomeItem::FontBigger => change_font_size(1),
-        HomeItem::Convert(t) => pick_images(t),
-        HomeItem::ReposOpen => repos_view::open(),
-        HomeItem::ReposClose => repos_view::close(),
-        HomeItem::ReposScan => repos_view::scan(),
-        HomeItem::Repo(r) => {
-            if let Some(path) = a.repos.list.get(r).map(|r| r.path.clone()) {
-                start_term(slot, Profile::GitBash, Some(&path));
-            }
-        }
-    }
-}
-
-/// The home tab: profile cards, favorite folders and a shortcut cheat sheet.
-/// Clickable areas are recorded in `home_items` for hit testing.
-pub(crate) unsafe fn paint_home(dc: HDC, body: &RECT) {
-    let a = app();
-    a.home_items.clear();
-    fill(dc, body, C_ACTIVE);
-
-    let colw = (body.right - body.left - scale(64)).min(scale(760));
-    let x0 = (body.left + body.right - colw) / 2;
-    let x1 = x0 + colw;
-    let mut y = body.top + scale(40);
-
-    text(dc, a.fonts.title, "bashtab", &RECT { left: x0, top: y, right: x1, bottom: y + scale(40) }, C_TEXT, DT_LEFT | ONE_LINE);
-    y += scale(40);
-    let sub = "새 탭에서 열 셸이나 폴더를 고르세요.";
-    text(dc, a.fonts.ui, sub, &RECT { left: x0, top: y, right: x1, bottom: y + scale(22) }, C_DIM, DT_LEFT | ONE_LINE);
-    y += scale(42);
-
-    // profiles
-    section(dc, "셸", x0, y, colw);
-    y += scale(26);
-    let mut profiles = vec![Profile::GitBash];
-    profiles.extend(a.distros.iter().cloned().map(Profile::Wsl));
-    let (cw, ch, gap) = (scale(236), scale(64), scale(12));
-    let per_row = ((colw + gap) / (cw + gap)).max(1);
-    for (i, p) in profiles.iter().enumerate() {
-        let (col, row) = (i as i32 % per_row, i as i32 / per_row);
-        let left = x0 + col * (cw + gap);
-        let top = y + row * (ch + gap);
-        let r = RECT { left, top, right: left + cw, bottom: top + ch };
-        let hovered = a.hover == Hit::Home(a.home_items.len());
-        round_rect(dc, &r, scale(12), if hovered { C_CARD_HOVER } else { C_CARD }, Some(C_CARD_EDGE));
-        let cy1 = top + scale(22);
-        dot(dc, left + scale(16), cy1, scale(8), profile_color(Some(p)));
-        let name = RECT { left: left + scale(32), top: cy1 - scale(11), right: r.right - scale(12), bottom: cy1 + scale(11) };
-        text(dc, a.fonts.bold, p.label(), &name, C_TEXT, DT_LEFT | DT_END_ELLIPSIS | ONE_LINE);
-        let (desc, keys) = match p {
-            Profile::GitBash => ("Git for Windows · MINGW64", "Ctrl+Shift+T"),
-            Profile::Wsl(_) if i == 1 => ("WSL · 기본 배포판", "Ctrl+Shift+L"),
-            Profile::Wsl(_) => ("WSL", ""),
-        };
-        let line2 = RECT { left: left + scale(32), top: top + scale(34), right: r.right - scale(12), bottom: top + scale(54) };
-        text(dc, a.fonts.small, desc, &line2, C_DIM, DT_LEFT | DT_END_ELLIPSIS | ONE_LINE);
-        text(dc, a.fonts.mono, keys, &name, C_FAINT, DT_RIGHT | ONE_LINE);
-        a.home_items.push((r, HomeItem::Profile(p.clone())));
-    }
-    // the image tools sit in the same grid, after the shells
-    for (k, tool) in Tool::ALL.into_iter().enumerate() {
-        let i = (profiles.len() + k) as i32;
-        let (col, row) = (i % per_row, i / per_row);
-        let left = x0 + col * (cw + gap);
-        let top = y + row * (ch + gap);
-        let r = RECT { left, top, right: left + cw, bottom: top + ch };
-        let hovered = a.hover == Hit::Home(a.home_items.len());
-        round_rect(dc, &r, scale(12), if hovered { C_CARD_HOVER } else { C_CARD }, Some(C_CARD_EDGE));
-        let cy1 = top + scale(22);
-        let icon = RECT { left: left + scale(6), top: cy1 - scale(10), right: left + scale(26), bottom: cy1 + scale(10) };
-        let (glyph, desc) = match tool {
-            Tool::Pdf => ("\u{EA90}", "JPG·PNG·WebP·HEIC 등을 PDF로"),
-            Tool::Tiff => ("\u{E8C8}", "여러 장을 TIFF 한 파일로"),
-            Tool::Jpg => ("\u{EB9F}", "이미지를 JPG로 (TIFF는 쪽마다)"),
-        };
-        text(dc, a.fonts.icons, glyph, &icon, C_ACCENT, DT_CENTER | ONE_LINE);
-        let name = RECT { left: left + scale(32), top: cy1 - scale(11), right: r.right - scale(12), bottom: cy1 + scale(11) };
-        text(dc, a.fonts.bold, tool.title(), &name, C_TEXT, DT_LEFT | ONE_LINE);
-        let desc = match a.converting {
-            Some(t) if t == tool && t == Tool::Jpg => "바꾸는 중…",
-            Some(t) if t == tool => "만드는 중…",
-            _ => desc,
-        };
-        let line2 = RECT { left: left + scale(32), top: top + scale(34), right: r.right - scale(12), bottom: top + scale(54) };
-        text(dc, a.fonts.small, desc, &line2, C_DIM, DT_LEFT | DT_END_ELLIPSIS | ONE_LINE);
-        a.home_items.push((r, HomeItem::Convert(tool)));
-    }
-    let i = (profiles.len() + Tool::ALL.len()) as i32;
-    let (left, top) = (x0 + i % per_row * (cw + gap), y + i / per_row * (ch + gap));
-    let r = RECT { left, top, right: left + cw, bottom: top + ch };
-    let hovered = a.hover == Hit::Home(a.home_items.len());
-    round_rect(dc, &r, scale(12), if hovered { C_CARD_HOVER } else { C_CARD }, Some(C_CARD_EDGE));
-    let icon = RECT { left: left + scale(6), top: top + scale(12), right: left + scale(26), bottom: top + scale(32) };
-    text(dc, a.fonts.icons, "\u{E8B7}", &icon, C_ACCENT, DT_CENTER | ONE_LINE);
-    let name = RECT { left: left + scale(32), top: top + scale(11), right: r.right - scale(12), bottom: top + scale(33) };
-    text(dc, a.fonts.bold, "Git 저장소", &name, C_TEXT, DT_LEFT | ONE_LINE);
-    let line2 = RECT { top: top + scale(34), bottom: top + scale(54), ..name };
-    text(dc, a.fonts.small, &repos_view::card_text(), &line2, C_DIM, DT_LEFT | DT_END_ELLIPSIS | ONE_LINE);
-    a.home_items.push((r, HomeItem::ReposOpen));
-    let cards = i + 1;
-    let rows = (cards + per_row - 1) / per_row;
-    y += rows * (ch + gap) + scale(20);
-
-    // favorite folders
-    section(dc, "즐겨찾는 폴더", x0, y, colw);
-    let add = RECT { left: x1 - scale(110), top: y - scale(4), right: x1, bottom: y + scale(24) };
-    if a.hover == Hit::Home(a.home_items.len()) {
-        round_rect(dc, &add, scale(8), C_HOVER, None);
-    }
-    text(dc, a.fonts.ui, "+ 폴더 추가", &add, C_TEXT, DT_CENTER | ONE_LINE);
-    a.home_items.push((add, HomeItem::AddFav));
-    y += scale(28);
-
-    let row_h = scale(44);
-    if a.favorites.is_empty() {
-        let r = RECT { left: x0, top: y, right: x1, bottom: y + scale(56) };
-        round_rect(dc, &r, scale(12), C_ACTIVE, Some(C_CARD_EDGE));
-        let hint = "폴더를 여기로 끌어다 놓거나 '+ 폴더 추가'를 누르세요";
-        text(dc, a.fonts.ui, hint, &r, C_FAINT, DT_CENTER | ONE_LINE);
-        y += scale(56);
-    } else {
-        for (f, path) in a.favorites.iter().enumerate() {
-            let r = RECT { left: x0, top: y, right: x1, bottom: y + row_h - scale(4) };
-            let hovered = a.hover == Hit::Home(a.home_items.len());
-            round_rect(dc, &r, scale(10), if hovered { C_CARD_HOVER } else { C_CARD }, Some(C_CARD_EDGE));
-            let name = RECT { left: r.left + scale(16), right: r.left + scale(16) + scale(200), ..r };
-            text(dc, a.fonts.bold, folder_name(path), &name, C_TEXT, DT_LEFT | DT_END_ELLIPSIS | ONE_LINE);
-            let full = RECT { left: name.right + scale(12), right: r.right - scale(16), ..r };
-            text(dc, a.fonts.small, path, &full, C_DIM, DT_LEFT | DT_PATH_ELLIPSIS | ONE_LINE);
-            a.home_items.push((r, HomeItem::Fav(f)));
-            y += row_h;
-        }
-        let hint = "클릭: Git Bash로 열기 · 우클릭: WSL로 열기 / 제거";
-        text(dc, a.fonts.small, hint, &RECT { left: x0, top: y, right: x1, bottom: y + scale(20) }, C_FAINT, DT_LEFT | ONE_LINE);
-        y += scale(20);
-    }
-    y += scale(28);
-
-    // recent folders (cd'ed into in Git Bash tabs), two per row
-    if !a.recent.is_empty() {
-        section(dc, "최근 폴더", x0, y, colw);
-        y += scale(26);
-        let (gap, h) = (scale(12), scale(40));
-        let w = (colw - gap) / 2;
-        for (i, path) in a.recent.iter().enumerate() {
-            let left = x0 + (i as i32 % 2) * (w + gap);
-            let top = y + (i as i32 / 2) * (h + scale(4));
-            let r = RECT { left, top, right: left + w, bottom: top + h };
-            let hovered = a.hover == Hit::Home(a.home_items.len());
-            round_rect(dc, &r, scale(10), if hovered { C_CARD_HOVER } else { C_CARD }, Some(C_CARD_EDGE));
-            let name = RECT { left: r.left + scale(14), right: r.left + scale(14) + scale(120), ..r };
-            text(dc, a.fonts.bold, folder_name(path), &name, C_TEXT, DT_LEFT | DT_END_ELLIPSIS | ONE_LINE);
-            let full = RECT { left: name.right + scale(8), right: r.right - scale(14), ..r };
-            text(dc, a.fonts.small, path, &full, C_DIM, DT_LEFT | DT_PATH_ELLIPSIS | ONE_LINE);
-            a.home_items.push((r, HomeItem::Recent(i)));
-        }
-        y += ((a.recent.len() as i32 + 1) / 2) * (h + scale(4)) + scale(24);
-    }
-
-    // terminal font: name, preview in that font, size -/+ and a picker
-    section(dc, "글꼴 (새 탭부터 적용)", x0, y, colw);
-    y += scale(26);
-    let r = RECT { left: x0, top: y, right: x1, bottom: y + scale(56) };
-    round_rect(dc, &r, scale(12), C_CARD, Some(C_CARD_EDGE));
-    let cy = (r.top + r.bottom) / 2;
-    let btn = |left: i32, w: i32| RECT { left, top: cy - scale(15), right: left + w, bottom: cy + scale(15) };
-    let pick = btn(r.right - scale(12) - scale(96), scale(96));
-    let bigger = btn(pick.left - scale(10) - scale(32), scale(32));
-    let smaller = btn(bigger.left - scale(4) - scale(32), scale(32));
-    for (rect, item, label, font) in [
-        (smaller, HomeItem::FontSmaller, "\u{E738}", a.fonts.icons),
-        (bigger, HomeItem::FontBigger, "\u{E710}", a.fonts.icons),
-        (pick, HomeItem::FontPick, "글꼴 변경", a.fonts.ui),
-    ] {
-        let hovered = a.hover == Hit::Home(a.home_items.len());
-        round_rect(dc, &rect, scale(8), if hovered { C_CARD_HOVER } else { C_ACTIVE }, Some(C_CARD_EDGE));
-        text(dc, font, label, &rect, C_TEXT, DT_CENTER | ONE_LINE);
-        a.home_items.push((rect, item));
-    }
-    let name = if a.term_font.is_empty() { "mintty 기본 설정".to_string() } else { format!("{} · {}pt", a.term_font, a.term_size) };
-    let name_r = RECT { left: r.left + scale(16), right: r.left + scale(16) + scale(190), ..r };
-    text(dc, a.fonts.bold, &name, &name_r, C_TEXT, DT_LEFT | DT_END_ELLIPSIS | ONE_LINE);
-    if !a.term_font.is_empty() {
-        // preview at the size mintty will use (points -> pixels at this DPI)
-        let px = a.term_size * a.dpi as i32 / 72;
-        let preview = CreateFontW(
-            -px, 0, 0, 0, 400, 0, 0, 0,
-            DEFAULT_CHARSET as _, OUT_DEFAULT_PRECIS as _, CLIP_DEFAULT_PRECIS as _,
-            CLEARTYPE_QUALITY as _, (FIXED_PITCH | FF_MODERN) as _,
-            wide(&a.term_font).as_ptr(),
-        );
-        let pr = RECT { left: name_r.right + scale(8), right: smaller.left - scale(12), ..r };
-        text(dc, preview, "user@PC MINGW64 ~/project (main) $ ls 한글", &pr, rgb(35, 209, 139), DT_LEFT | DT_END_ELLIPSIS | ONE_LINE);
-        DeleteObject(preview as _);
-    }
-    y += scale(56) + scale(28);
-
-    // shortcuts
-    section(dc, "단축키", x0, y, colw);
-    y += scale(26);
-    let keys = [
-        ("Ctrl+Shift+T", "새 Git Bash 탭"),
-        ("Ctrl+Shift+L", "새 WSL 탭"),
-        ("Ctrl+Shift+W", "탭 닫기"),
-        ("Ctrl+Tab", "다음 탭"),
-        ("Ctrl+Shift+Tab", "이전 탭"),
-        ("Alt+1~9", "N번째 탭"),
-        ("Ctrl+Shift+C / V", "복사 / 붙여넣기"),
-        ("+ / ▾", "새 탭 / 셸 고르기"),
-    ];
-    let half = colw / 2;
-    for (k, (key, desc)) in keys.iter().enumerate() {
-        let left = x0 + (k as i32 % 2) * half;
-        let top = y + (k as i32 / 2) * scale(26);
-        let kr = RECT { left, top, right: left + scale(140), bottom: top + scale(24) };
-        text(dc, a.fonts.mono, key, &kr, C_TEXT, DT_LEFT | ONE_LINE);
-        let dr = RECT { left: kr.right, right: left + half - scale(12), ..kr };
-        text(dc, a.fonts.ui, desc, &dr, C_DIM, DT_LEFT | DT_END_ELLIPSIS | ONE_LINE);
-    }
 }
 
 fn set_hotkeys(on: bool) {

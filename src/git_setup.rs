@@ -12,7 +12,6 @@ use windows_sys::Win32::System::Registry::*;
 use windows_sys::Win32::UI::Shell::*;
 use windows_sys::Win32::UI::WindowsAndMessaging::*;
 
-use crate::paint::*;
 use crate::win::*;
 
 /// Git for Windows root: installer registry keys, common install dirs,
