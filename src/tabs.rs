@@ -20,9 +20,10 @@ use crate::app::*;
 use crate::commands::*;
 use crate::folders::*;
 use crate::layout::*;
+use crate::paint::*;
+use crate::sample_stats;
 use crate::win::*;
 use crate::wsl::*;
-use crate::{refresh, sample_stats};
 
 pub(crate) const MAX_PANES: usize = 6;
 

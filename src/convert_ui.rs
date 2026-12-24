@@ -11,8 +11,9 @@ use windows_sys::Win32::UI::WindowsAndMessaging::*;
 
 use crate::app::*;
 use crate::folders::*;
+use crate::paint::*;
+use crate::pdf;
 use crate::win::*;
-use crate::{pdf, refresh};
 
 pub(crate) const WM_CONVERT_DONE: u32 = WM_APP + 1;
 

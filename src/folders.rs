@@ -10,9 +10,9 @@ use windows_sys::Win32::UI::WindowsAndMessaging::*;
 
 use crate::app::*;
 use crate::menu::*;
+use crate::paint::*;
 use crate::tabs::*;
 use crate::win::*;
-use crate::{refresh, text};
 
 fn favorites_file() -> PathBuf {
     app().data_dir.join("favorites.txt")

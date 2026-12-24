@@ -9,7 +9,7 @@ use windows_sys::Win32::UI::WindowsAndMessaging::*;
 
 use crate::app::*;
 use crate::commands::*;
-use crate::refresh;
+use crate::paint::*;
 use crate::tabs::*;
 
 pub(crate) fn client_rect() -> RECT {

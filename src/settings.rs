@@ -14,10 +14,11 @@ use windows_sys::Win32::UI::WindowsAndMessaging::*;
 use crate::app::*;
 use crate::layout::*;
 use crate::menu::*;
+use crate::mouse_xy;
+use crate::paint::*;
 use crate::tabs::*;
 use crate::win::*;
 use crate::win::WM_MOUSELEAVE;
-use crate::{dot, fill, mouse_xy, refresh, rgb, round_rect, text, C_ACCENT, C_ACTIVE, C_CARD, C_CARD_EDGE, C_CARD_HOVER, C_DIM, C_TEXT, ONE_LINE};
 
 const DEFAULT_FONT: &str = "Consolas";
 pub(crate) const DEFAULT_FONT_SIZE: i32 = 11;

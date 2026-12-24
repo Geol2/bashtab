@@ -10,9 +10,9 @@ use windows_sys::Win32::UI::WindowsAndMessaging::*;
 
 use crate::app::*;
 use crate::layout::*;
+use crate::paint::*;
 use crate::tabs::*;
 use crate::win::*;
-use crate::{refresh, C_ACCENT};
 
 /// A tab being dragged to a new position.
 pub(crate) struct Drag {

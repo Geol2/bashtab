@@ -10,7 +10,7 @@ use windows_sys::Win32::UI::WindowsAndMessaging::*;
 use crate::app::*;
 use crate::folders::*;
 use crate::layout::*;
-use crate::refresh;
+use crate::paint::*;
 use crate::settings::*;
 use crate::tabs::*;
 use crate::win::*;
