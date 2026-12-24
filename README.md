@@ -15,6 +15,7 @@ exe 하나(약 800KB)에 런타임도 필요 없습니다.
   - **탭 고정**: 탭 우클릭 → "탭 고정". 맨 왼쪽에 모이고 스크롤해도 그 자리에 남음. 휠클릭과 Ctrl+Shift+W로는 닫히지 않고, 우클릭 메뉴로만 닫힘 (bashtab을 다시 켜면 고정한 탭도 새로 열어야 함)
   - 빈 곳을 끌어 창 이동, 더블클릭으로 최대화, Win11 스냅 레이아웃(최대화 버튼에 마우스 올리기) 지원
 - **홈 화면**: 처음 켜거나 `+`를 누르면 열리는 새 탭 화면
+  - 오른쪽 위에 지금 켜져 있는 bashtab의 버전이 나오고, 누르면 그 버전의 변경 내용(GitHub 릴리스)이 열림. 파일 속성 → 자세히에서도 볼 수 있음
   - 셸 카드(Git Bash / WSL 배포판)를 눌러 그 탭에서 바로 시작
   - 즐겨찾는 폴더: 폴더를 끌어다 놓거나 "+ 폴더 추가"로 등록, 클릭하면 그 폴더에서 Git Bash, 우클릭하면 WSL로 열기 / 제거
   - **글꼴**: 설치된 고정폭 글꼴과 크기를 골라 터미널 글꼴로 사용 (기본 Consolas 11pt, 새 탭부터 적용)
@@ -125,7 +126,7 @@ cargo build --release   # target/release/bashtab.exe
 `v*` 태그를 push하면 GitHub Actions가 exe를 빌드해 Release에 올리고, Scoop manifest(`bucket/bashtab.json`)의 버전과 해시를 갱신합니다.
 
 ```bash
-git tag v0.9.0 && git push origin v0.9.0
+git tag v0.9.1 && git push origin v0.9.1
 ```
 
 `BASHTAB_LOG=1` 환경 변수를 주고 실행하면 `%LOCALAPPDATA%\bashtab\debug.log`에 디버그 로그를 남깁니다.

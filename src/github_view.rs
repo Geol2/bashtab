@@ -3,13 +3,11 @@
 
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
-use std::ptr::null;
 use std::sync::Mutex;
 use std::time::Instant;
 
 use windows_sys::Win32::Foundation::*;
 use windows_sys::Win32::Graphics::Gdi::*;
-use windows_sys::Win32::UI::Shell::ShellExecuteW;
 use windows_sys::Win32::UI::WindowsAndMessaging::*;
 
 use crate::app::*;
@@ -225,8 +223,7 @@ fn run_in_tab(job: &str, dir: Option<&str>) -> bool {
 }
 
 pub(crate) fn gh_site() {
-    let url = wide("https://cli.github.com");
-    unsafe { ShellExecuteW(app().main, wide("open").as_ptr(), url.as_ptr(), null(), null(), SW_SHOWNORMAL) };
+    open_url("https://cli.github.com");
 }
 
 pub(crate) unsafe fn paint(dc: HDC, body: &RECT) {

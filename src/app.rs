@@ -64,6 +64,7 @@ pub(crate) enum HomeItem {
     Fav(usize),
     AddFav,
     Recent(usize),
+    Version, // release notes of this version
     FontPick,
     FontSmaller,
     FontBigger,

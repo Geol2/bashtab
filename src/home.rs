@@ -17,6 +17,8 @@ use crate::ssh_view;
 use crate::tabs::*;
 use crate::win::*;
 
+const VERSION: &str = concat!("v", env!("CARGO_PKG_VERSION"));
+
 pub(crate) fn home_click(i: usize) {
     let a = app();
     let Some((_, item)) = a.home_items.get(i).cloned() else { return };
@@ -34,6 +36,7 @@ pub(crate) fn home_click(i: usize) {
                 start_term(slot, Profile::GitBash, Some(&path));
             }
         }
+        HomeItem::Version => open_url(&format!("https://github.com/Geol2/bashtab/releases/tag/{VERSION}")),
         HomeItem::FontPick => font_menu(),
         HomeItem::FontSmaller => change_font_size(-1),
         HomeItem::FontBigger => change_font_size(1),
@@ -100,6 +103,13 @@ unsafe fn paint_page(dc: HDC, body: &RECT, scroll: i32) -> i32 {
     let mut y = body.top + scale(40) - scroll;
 
     text(dc, a.fonts.title, "bashtab", &RECT { left: x0, top: y, right: x1, bottom: y + scale(40) }, C_TEXT, DT_LEFT | ONE_LINE);
+    let r = RECT { left: x1 - scale(72), top: y + scale(8), right: x1, bottom: y + scale(34) };
+    let hovered = a.hover == Hit::Home(a.home_items.len());
+    if hovered {
+        round_rect(dc, &r, scale(8), C_HOVER, None);
+    }
+    text(dc, a.fonts.ui, VERSION, &r, if hovered { C_TEXT } else { C_DIM }, DT_CENTER | ONE_LINE);
+    a.home_items.push((r, HomeItem::Version));
     y += scale(40);
     let sub = "새 탭에서 열 셸이나 폴더를 고르세요.";
     text(dc, a.fonts.ui, sub, &RECT { left: x0, top: y, right: x1, bottom: y + scale(22) }, C_DIM, DT_LEFT | ONE_LINE);

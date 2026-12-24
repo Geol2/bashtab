@@ -1,10 +1,11 @@
 //! Small wrappers around Win32 calls that every other module needs.
 
 use std::path::Path;
-use std::ptr::null_mut;
+use std::ptr::{null, null_mut};
 
 use windows_sys::Win32::Foundation::*;
 use windows_sys::Win32::System::Registry::*;
+use windows_sys::Win32::UI::Shell::ShellExecuteW;
 use windows_sys::Win32::UI::WindowsAndMessaging::*;
 
 use crate::app::*;
@@ -40,6 +41,11 @@ pub(crate) fn dlog(s: &str) {
             let _ = writeln!(f, "{s}");
         }
     }
+}
+
+/// Open a web page in the default browser.
+pub(crate) fn open_url(url: &str) {
+    unsafe { ShellExecuteW(app().main, wide("open").as_ptr(), wide(url).as_ptr(), null(), null(), SW_SHOWNORMAL) };
 }
 
 pub(crate) fn message_box(text: &str) {

@@ -1,2 +1,3 @@
 1 ICON "../icon.ico"
 1 24 "bashtab.manifest"
+#include "version.rc" // written by build.rs
