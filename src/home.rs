@@ -7,9 +7,12 @@ use crate::app::*;
 use crate::convert_ui::*;
 use crate::folders::*;
 use crate::layout::*;
+use crate::list_page;
 use crate::paint::*;
 use crate::repos_view;
 use crate::settings::*;
+use crate::ssh_form;
+use crate::ssh_view;
 use crate::tabs::*;
 use crate::win::*;
 
@@ -35,7 +38,11 @@ pub(crate) fn home_click(i: usize) {
         HomeItem::FontBigger => change_font_size(1),
         HomeItem::Convert(t) => pick_images(t),
         HomeItem::ReposOpen => repos_view::open(),
-        HomeItem::ReposClose => repos_view::close(),
+        HomeItem::ListClose => list_page::show(None),
+        HomeItem::SshOpen => ssh_view::open(),
+        HomeItem::SshAdd => ssh_form::show(),
+        HomeItem::SshEdit => ssh_view::edit_config(),
+        HomeItem::Ssh(i) => ssh_view::connect(slot, i),
         HomeItem::ReposScan => repos_view::scan(),
         HomeItem::Repo(r) => {
             if let Some(path) = a.repos.list.get(r).map(|r| r.path.clone()) {
@@ -111,54 +118,41 @@ unsafe fn paint_page(dc: HDC, body: &RECT, scroll: i32) -> i32 {
         let (desc, keys) = match p {
             Profile::GitBash => ("Git for Windows · MINGW64", "Ctrl+Shift+T"),
             Profile::Wsl(_) if i == 1 => ("WSL · 기본 배포판", "Ctrl+Shift+L"),
-            Profile::Wsl(_) => ("WSL", ""),
+            _ => ("WSL", ""),
         };
         let line2 = RECT { left: left + scale(32), top: top + scale(34), right: r.right - scale(12), bottom: top + scale(54) };
         text(dc, a.fonts.small, desc, &line2, C_DIM, DT_LEFT | DT_END_ELLIPSIS | ONE_LINE);
         text(dc, a.fonts.mono, keys, &name, C_FAINT, DT_RIGHT | ONE_LINE);
         a.home_items.push((r, HomeItem::Profile(p.clone())));
     }
-    // the image tools sit in the same grid, after the shells
-    for (k, tool) in Tool::ALL.into_iter().enumerate() {
+    // the tools sit in the same grid, after the shells
+    let converting = |tool: Tool, desc: &str| match a.converting {
+        Some(t) if t == tool && t == Tool::Jpg => "바꾸는 중…".to_string(),
+        Some(t) if t == tool => "만드는 중…".to_string(),
+        _ => desc.to_string(),
+    };
+    let tools = [
+        ("\u{E968}", "SSH 접속", ssh_view::card_text(), HomeItem::SshOpen),
+        ("\u{E8B7}", "Git 저장소", repos_view::card_text(), HomeItem::ReposOpen),
+        ("\u{EA90}", Tool::Pdf.title(), converting(Tool::Pdf, "JPG·PNG·WebP·HEIC 등을 PDF로"), HomeItem::Convert(Tool::Pdf)),
+        ("\u{E8C8}", Tool::Tiff.title(), converting(Tool::Tiff, "여러 장을 TIFF 한 파일로"), HomeItem::Convert(Tool::Tiff)),
+        ("\u{EB9F}", Tool::Jpg.title(), converting(Tool::Jpg, "이미지를 JPG로 (TIFF는 쪽마다)"), HomeItem::Convert(Tool::Jpg)),
+    ];
+    let cards = (profiles.len() + tools.len()) as i32;
+    for (k, (glyph, title, desc, item)) in tools.into_iter().enumerate() {
         let i = (profiles.len() + k) as i32;
-        let (col, row) = (i % per_row, i / per_row);
-        let left = x0 + col * (cw + gap);
-        let top = y + row * (ch + gap);
+        let (left, top) = (x0 + i % per_row * (cw + gap), y + i / per_row * (ch + gap));
         let r = RECT { left, top, right: left + cw, bottom: top + ch };
-        let hovered = a.hover == Hit::Home(a.home_items.len());
+        let hovered = app().hover == Hit::Home(app().home_items.len());
         round_rect(dc, &r, scale(12), if hovered { C_CARD_HOVER } else { C_CARD }, Some(C_CARD_EDGE));
-        let cy1 = top + scale(22);
-        let icon = RECT { left: left + scale(6), top: cy1 - scale(10), right: left + scale(26), bottom: cy1 + scale(10) };
-        let (glyph, desc) = match tool {
-            Tool::Pdf => ("\u{EA90}", "JPG·PNG·WebP·HEIC 등을 PDF로"),
-            Tool::Tiff => ("\u{E8C8}", "여러 장을 TIFF 한 파일로"),
-            Tool::Jpg => ("\u{EB9F}", "이미지를 JPG로 (TIFF는 쪽마다)"),
-        };
+        let icon = RECT { left: left + scale(6), top: top + scale(12), right: left + scale(26), bottom: top + scale(32) };
         text(dc, a.fonts.icons, glyph, &icon, C_ACCENT, DT_CENTER | ONE_LINE);
-        let name = RECT { left: left + scale(32), top: cy1 - scale(11), right: r.right - scale(12), bottom: cy1 + scale(11) };
-        text(dc, a.fonts.bold, tool.title(), &name, C_TEXT, DT_LEFT | ONE_LINE);
-        let desc = match a.converting {
-            Some(t) if t == tool && t == Tool::Jpg => "바꾸는 중…",
-            Some(t) if t == tool => "만드는 중…",
-            _ => desc,
-        };
-        let line2 = RECT { left: left + scale(32), top: top + scale(34), right: r.right - scale(12), bottom: top + scale(54) };
-        text(dc, a.fonts.small, desc, &line2, C_DIM, DT_LEFT | DT_END_ELLIPSIS | ONE_LINE);
-        a.home_items.push((r, HomeItem::Convert(tool)));
+        let name = RECT { left: left + scale(32), top: top + scale(11), right: r.right - scale(12), bottom: top + scale(33) };
+        text(dc, a.fonts.bold, title, &name, C_TEXT, DT_LEFT | ONE_LINE);
+        let line2 = RECT { top: top + scale(34), bottom: top + scale(54), ..name };
+        text(dc, a.fonts.small, &desc, &line2, C_DIM, DT_LEFT | DT_END_ELLIPSIS | ONE_LINE);
+        app().home_items.push((r, item));
     }
-    let i = (profiles.len() + Tool::ALL.len()) as i32;
-    let (left, top) = (x0 + i % per_row * (cw + gap), y + i / per_row * (ch + gap));
-    let r = RECT { left, top, right: left + cw, bottom: top + ch };
-    let hovered = a.hover == Hit::Home(a.home_items.len());
-    round_rect(dc, &r, scale(12), if hovered { C_CARD_HOVER } else { C_CARD }, Some(C_CARD_EDGE));
-    let icon = RECT { left: left + scale(6), top: top + scale(12), right: left + scale(26), bottom: top + scale(32) };
-    text(dc, a.fonts.icons, "\u{E8B7}", &icon, C_ACCENT, DT_CENTER | ONE_LINE);
-    let name = RECT { left: left + scale(32), top: top + scale(11), right: r.right - scale(12), bottom: top + scale(33) };
-    text(dc, a.fonts.bold, "Git 저장소", &name, C_TEXT, DT_LEFT | ONE_LINE);
-    let line2 = RECT { top: top + scale(34), bottom: top + scale(54), ..name };
-    text(dc, a.fonts.small, &repos_view::card_text(), &line2, C_DIM, DT_LEFT | DT_END_ELLIPSIS | ONE_LINE);
-    a.home_items.push((r, HomeItem::ReposOpen));
-    let cards = i + 1;
     let rows = (cards + per_row - 1) / per_row;
     y += rows * (ch + gap) + scale(20);
 

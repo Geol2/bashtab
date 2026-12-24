@@ -11,6 +11,7 @@ use crate::app::*;
 use crate::folders::*;
 use crate::layout::*;
 use crate::paint::*;
+use crate::ssh_view;
 use crate::settings::*;
 use crate::tabs::*;
 use crate::win::*;
@@ -39,6 +40,7 @@ pub(crate) const MENU_FONT: usize = 1000; // MENU_FONT + font index
 pub(crate) const MENU_WSL: usize = 100; // MENU_WSL + distro index
 const MENU_GO: usize = 2000; // MENU_GO + index into jump_folders()
 pub(crate) const MENU_GO_TAB: usize = 3000; // MENU_GO_TAB + tab index
+const MENU_SSH: usize = 5000; // MENU_SSH + index into App::hosts
 
 /// Builds a popup menu, shows it at `pt` (screen) and returns the chosen id.
 pub(crate) unsafe fn popup(items: &[(usize, String)], pt: POINT) -> usize {
@@ -78,6 +80,13 @@ pub(crate) fn show_menu() {
     a.distros = wsl_distros();
     let mut items = vec![(MENU_HOME, "새 탭 (홈)".to_string()), (0, String::new()), (MENU_GIT, "Git Bash\tCtrl+Shift+T".into())];
     wsl_menu_items(&mut items, "", "\tCtrl+Shift+L");
+    ssh_view::reload();
+    if !a.hosts.is_empty() {
+        items.push((0, String::new()));
+    }
+    for (i, h) in a.hosts.iter().enumerate().take(20) {
+        items.push((MENU_SSH + i, format!("SSH: {}\t{}", h.alias, h.address())));
+    }
     items.push((0, String::new()));
     items.push((MENU_OPTIONS, "옵션…".into()));
     let r = menu_rect();
@@ -90,6 +99,7 @@ pub(crate) fn show_menu() {
         MENU_HOME => new_home_tab(),
         MENU_OPTIONS => show_options(),
         MENU_GIT => spawn_tab(Profile::GitBash),
+        c if c >= MENU_SSH => ssh_view::connect(None, c - MENU_SSH),
         c if c >= MENU_WSL => {
             if let Some(d) = a.distros.get(c - MENU_WSL).cloned() {
                 spawn_tab(Profile::Wsl(d));
@@ -104,7 +114,8 @@ pub(crate) fn tab_menu(i: usize) {
     let a = app();
     let Some(t) = a.tabs.get(i) else { return };
     let mut items = Vec::new();
-    let folders = if t.hwnd().is_null() { Vec::new() } else { jump_folders() };
+    let remote = matches!(t.profile(), Some(Profile::Ssh(_))); // has other folders
+    let folders = if remote || t.hwnd().is_null() { Vec::new() } else { jump_folders() };
     for (k, f) in folders.iter().enumerate() {
         items.push((MENU_GO + k, format!("이동: {}\t{}", folder_name(f), short_path(f, 48))));
     }

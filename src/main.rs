@@ -16,10 +16,14 @@ mod home;
 mod layout;
 mod menu;
 mod paint;
+mod list_page;
 mod pdf;
 mod repos;
 mod repos_view;
 mod settings;
+mod ssh;
+mod ssh_form;
+mod ssh_view;
 mod status;
 mod tabs;
 mod win;
@@ -59,6 +63,9 @@ use wsl::*;
 /// Startup script that replaces /etc/profile without spawning processes.
 const FAST_RC: &str = include_str!("../fast-rc.sh");
 
+/// Runs ssh in SSH tabs.
+const SSH_TAB: &str = include_str!("../ssh-tab.sh");
+
 const TIMER_POLL: usize = 1;
 const HK_NEW: i32 = 1;
 const HK_CLOSE: i32 = 2;
@@ -78,29 +85,45 @@ fn on_wheel(delta: i32, x: i32, y: i32) -> bool {
         refresh();
         return true;
     }
-    y >= bar_h() && (repos_view::wheel(delta) || home::wheel(delta))
+    y >= bar_h() && (list_page::wheel(delta) || home::wheel(delta))
 }
 
+/// Our shortcuts: id, modifiers and key.
+fn hotkeys() -> Vec<(i32, u32, u32)> {
+    let ctrl_shift = MOD_CONTROL | MOD_SHIFT | MOD_NOREPEAT;
+    let mut keys = vec![
+        (HK_NEW, ctrl_shift, 'T' as u32),
+        (HK_NEW_WSL, ctrl_shift, 'L' as u32),
+        (HK_PANE_ADD, ctrl_shift, 'D' as u32),
+        (HK_CLOSE, ctrl_shift, 'W' as u32),
+        (HK_NEXT, MOD_CONTROL, VK_TAB as u32),
+        (HK_PREV, MOD_CONTROL | MOD_SHIFT, VK_TAB as u32),
+    ];
+    keys.extend((1..=9).map(|d| (HK_TAB + d, MOD_ALT | MOD_NOREPEAT, '0' as u32 + d as u32)));
+    keys
+}
+
+/// Take the shortcuts while our window is active, and give them back.
 fn set_hotkeys(on: bool) {
-    let h = app().main;
-    unsafe {
-        if on {
-            RegisterHotKey(h, HK_NEW, MOD_CONTROL | MOD_SHIFT | MOD_NOREPEAT, 'T' as u32);
-            RegisterHotKey(h, HK_NEW_WSL, MOD_CONTROL | MOD_SHIFT | MOD_NOREPEAT, 'L' as u32);
-            RegisterHotKey(h, HK_PANE_ADD, MOD_CONTROL | MOD_SHIFT | MOD_NOREPEAT, 'D' as u32);
-            RegisterHotKey(h, HK_CLOSE, MOD_CONTROL | MOD_SHIFT | MOD_NOREPEAT, 'W' as u32);
-            RegisterHotKey(h, HK_NEXT, MOD_CONTROL, VK_TAB as u32);
-            RegisterHotKey(h, HK_PREV, MOD_CONTROL | MOD_SHIFT, VK_TAB as u32);
-            for d in 1..=9 {
-                RegisterHotKey(h, HK_TAB + d, MOD_ALT | MOD_NOREPEAT, '0' as u32 + d as u32);
-            }
-        } else {
-            for id in [HK_NEW, HK_NEW_WSL, HK_PANE_ADD, HK_CLOSE, HK_NEXT, HK_PREV] {
-                UnregisterHotKey(h, id);
-            }
-            for d in 1..=9 {
-                UnregisterHotKey(h, HK_TAB + d);
-            }
+    let a = app();
+    for (id, ..) in hotkeys() {
+        unsafe { UnregisterHotKey(a.main, id) };
+    }
+    a.hotkeys_missing = if on { hotkeys().into_iter().map(|k| k.0).collect() } else { Vec::new() };
+    retry_hotkeys();
+}
+
+/// Register the shortcuts we don't have yet. Another window can still hold
+/// them when ours becomes active (a second bashtab lets go a moment later),
+/// and mintty would act on them instead: its Ctrl+Shift+D is "default size".
+fn retry_hotkeys() {
+    let a = app();
+    if a.hotkeys_missing.is_empty() {
+        return;
+    }
+    for (id, mods, key) in hotkeys() {
+        if a.hotkeys_missing.contains(&id) && unsafe { RegisterHotKey(a.main, id, mods, key) } != 0 {
+            a.hotkeys_missing.retain(|&m| m != id);
         }
     }
 }
@@ -243,6 +266,7 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
         }
         WM_TIMER if wp == TIMER_POLL => {
             poll();
+            retry_hotkeys();
             return 0;
         }
         WM_ACTIVATE => {
@@ -250,6 +274,9 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
             InvalidateRect(hwnd, null(), 0);
             if a.focused {
                 set_hotkeys(true);
+                if list_page::showing(list_page::Page::Ssh) {
+                    ssh_view::reload(); // the config may have been edited
+                }
                 focus_active();
                 redraw_active();
                 return 0;
@@ -490,6 +517,8 @@ fn main() {
         let _ = std::fs::create_dir_all(&data_dir);
         let rc = data_dir.join("fast-rc.sh");
         let _ = std::fs::write(&rc, FAST_RC.replace("\r\n", "\n"));
+        let ssh_script = data_dir.join("ssh-tab.sh");
+        let _ = std::fs::write(&ssh_script, SSH_TAB.replace("\r\n", "\n"));
 
         APP = Box::into_raw(Box::new(App {
             main: null_mut(),
@@ -502,6 +531,7 @@ fn main() {
             favorites: Vec::new(),
             recent: Vec::new(),
             repos: Default::default(),
+            hosts: Vec::new(),
             cmds: Vec::new(),
             cmds_mtime: None,
             cmds_open: true,
@@ -513,6 +543,7 @@ fn main() {
             term_font: String::new(),
             term_size: DEFAULT_FONT_SIZE,
             rc: rc.to_string_lossy().replace('\\', "/"),
+            ssh_script: ssh_script.to_string_lossy().replace('\\', "/"),
             home: std::env::var("USERPROFILE").unwrap_or_else(|_| ".".into()),
             data_dir,
             dpi: GetDpiForSystem().max(96),
@@ -531,6 +562,8 @@ fn main() {
             tracking_nc: false,
             closing: false,
             focused: true,
+            hotkeys_missing: Vec::new(),
+            misfits: 0,
             home_items: Vec::new(),
             drag: None,
             resize: None,
@@ -539,6 +572,7 @@ fn main() {
         app().favorites = load_favorites();
         app().recent = load_recent();
         repos_view::load();
+        app().hosts = ssh::load(&ssh_view::ssh_dir());
         load_settings();
 
         let hinst = GetModuleHandleW(null());
@@ -587,6 +621,9 @@ fn main() {
 
         let mut msg: MSG = zeroed();
         while GetMessageW(&mut msg, null_mut(), 0, 0) > 0 {
+            if ssh_form::handles(&msg) {
+                continue;
+            }
             TranslateMessage(&msg);
             DispatchMessageW(&msg);
         }

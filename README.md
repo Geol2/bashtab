@@ -4,7 +4,7 @@ Git Bash 전용 탭 터미널 (Windows).
 
 Git for Windows에 들어 있는 **진짜 mintty 창**을 탭 안에 그대로 끼워 넣습니다.
 터미널을 새로 구현하지 않기 때문에 글꼴·색·`~/.minttyrc` 설정이 평소 Git Bash와 똑같고,
-exe 하나(약 700KB)에 런타임도 필요 없습니다.
+exe 하나(약 800KB)에 런타임도 필요 없습니다.
 
 ## 특징
 
@@ -28,6 +28,11 @@ exe 하나(약 700KB)에 런타임도 필요 없습니다.
   - 탭 앞 점 색으로 구분: 주황 = Git Bash, 보라 = WSL
   - WSL이 오류로 시작에 실패하면 탭을 남겨 오류 메시지를 보여줌
   - 배포판 디스크(`ext4.vhdx`)의 소유자가 Administrators라서 `E_ACCESSDENIED`로 못 켜지는 경우(관리자 터미널에서 `wsl --import`/`--move` 했을 때)를 미리 감지해, UAC 확인 한 번으로 소유자를 현재 사용자로 바꿔 줌
+- **SSH 접속**: 홈 화면의 "SSH 접속"이나 `▾` 메뉴에서 서버를 골라 새 탭으로 접속 (탭 앞 점 색: 청록)
+  - 서버 목록은 `~/.ssh/config`에서 읽음 (`Include` 포함, `*` 같은 패턴은 제외). 접속은 Git for Windows의 `ssh`가 함
+  - "+ 서버 추가": 이름·주소·사용자·포트·키 파일을 적으면 `~/.ssh/config` 끝에 덧붙임. 고치거나 지우는 것은 "설정 파일 열기"에서
+  - 접속이 안 되거나 끊기면 탭을 남겨 두고, Enter로 다시 접속 / `q`로 닫기
+  - 비밀번호는 저장하지 않음. 필요하면 ssh가 터미널에서 물어봄
 - 가벼운 시작 스크립트: `/etc/profile` 대신 외부 프로세스를 띄우지 않는 [`fast-rc.sh`](fast-rc.sh) 사용
   - Git Bash와 같은 프롬프트(git 브랜치 표시 포함), git 자동완성(첫 Tab에 로드), `~/.bashrc` 유지
 - **화면 나누기**: 한 탭을 최대 6개 터미널로 나눠 보기 (2 = 좌우, 3 = 왼쪽 + 오른쪽 위아래, 4 = 2×2, 5, 6 = 3×2)
@@ -66,7 +71,7 @@ exe 하나(약 700KB)에 런타임도 필요 없습니다.
 | Ctrl+Shift+T | 새 Git Bash 탭 |
 | Ctrl+Shift+L | 새 WSL 탭 (기본 배포판) |
 | Ctrl+Shift+D | 지금 탭에 창 하나 추가 (화면 나누기) |
-| `▾` / `+` 우클릭 | 셸 선택 메뉴 (홈 / Git Bash / WSL 배포판) |
+| `▾` / `+` 우클릭 | 셸 선택 메뉴 (홈 / Git Bash / WSL 배포판 / SSH 서버) |
 | Ctrl+Shift+W / 휠클릭 / × | 탭 닫기 |
 | 명령 패널 클릭 / 우클릭 | 그 명령 실행 / 실행·입력만·편집 메뉴 |
 | 홈 화면·Git 저장소 목록·명령 패널에서 휠 | 목록 스크롤 |
@@ -113,7 +118,7 @@ cargo build --release   # target/release/bashtab.exe
 `v*` 태그를 push하면 GitHub Actions가 exe를 빌드해 Release에 올리고, Scoop manifest(`bucket/bashtab.json`)의 버전과 해시를 갱신합니다.
 
 ```bash
-git tag v0.6.13 && git push origin v0.6.13
+git tag v0.7.0 && git push origin v0.7.0
 ```
 
 `BASHTAB_LOG=1` 환경 변수를 주고 실행하면 `%LOCALAPPDATA%\bashtab\debug.log`에 디버그 로그를 남깁니다.

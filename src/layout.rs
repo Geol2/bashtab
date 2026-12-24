@@ -4,6 +4,7 @@ use std::mem::zeroed;
 use std::ptr::null_mut;
 
 use windows_sys::Win32::Foundation::*;
+use windows_sys::Win32::Graphics::Gdi::ScreenToClient;
 use windows_sys::Win32::UI::HiDpi::*;
 use windows_sys::Win32::UI::WindowsAndMessaging::*;
 
@@ -325,6 +326,26 @@ pub(crate) fn term_area() -> RECT {
 
 pub(crate) fn pane_gap() -> i32 {
     scale(6)
+}
+
+/// Is a mintty window not where layout() put it? mintty resizes itself for its
+/// own commands (default size, font zoom) and doesn't know it is a pane.
+pub(crate) fn out_of_place() -> bool {
+    let a = app();
+    let rc = client_rect();
+    if unsafe { IsIconic(a.main) } != 0 || rc.right < scale(100) || rc.bottom - bar_h() < scale(40) {
+        return false; // layout() leaves the panes alone then
+    }
+    let Some(t) = a.tabs.get(a.active) else { return false };
+    t.panes.iter().zip(pane_rects(t, &term_area(), pane_gap())).filter(|(p, _)| !p.hwnd.is_null()).any(|(p, r)| unsafe {
+        let mut w: RECT = zeroed();
+        if GetWindowRect(p.hwnd, &mut w) == 0 {
+            return false; // it just closed
+        }
+        let mut at = POINT { x: w.left, y: w.top };
+        ScreenToClient(a.main, &mut at);
+        (at.x, at.y, w.right - w.left, w.bottom - w.top) != (r.left, r.top, r.right - r.left, (r.bottom - r.top).max(0))
+    })
 }
 
 pub(crate) fn layout() {

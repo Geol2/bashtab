@@ -9,6 +9,7 @@ use windows_sys::Win32::Graphics::Gdi::*;
 use crate::convert_ui::*;
 use crate::drag::*;
 use crate::repos_view;
+use crate::ssh::Host;
 use crate::status::*;
 use crate::tabs::*;
 
@@ -16,13 +17,14 @@ use crate::tabs::*;
 pub(crate) enum Profile {
     GitBash,
     Wsl(String), // distribution name
+    Ssh(String), // Host in ~/.ssh/config
 }
 
 impl Profile {
     pub(crate) fn label(&self) -> &str {
         match self {
             Profile::GitBash => "Git Bash",
-            Profile::Wsl(d) => d,
+            Profile::Wsl(d) | Profile::Ssh(d) => d,
         }
     }
 }
@@ -63,10 +65,14 @@ pub(crate) enum HomeItem {
     FontSmaller,
     FontBigger,
     Convert(Tool),
+    ListClose, // from a list page back to the home page
     ReposOpen,
-    ReposClose,
     ReposScan,
     Repo(usize), // index into App::repos.list
+    SshOpen,
+    SshAdd,
+    SshEdit,
+    Ssh(usize), // index into App::hosts
 }
 
 pub(crate) struct Fonts {
@@ -88,6 +94,7 @@ pub(crate) struct App {
     pub(crate) favorites: Vec<String>,
     pub(crate) recent: Vec<String>, // most recent first
     pub(crate) repos: repos_view::Repos,
+    pub(crate) hosts: Vec<Host>, // servers in ~/.ssh/config
     pub(crate) cmds: Vec<(String, String)>, // (name, command) from commands.txt
     pub(crate) cmds_mtime: Option<std::time::SystemTime>,
     pub(crate) cmds_open: bool, // panel shown beside terminal tabs
@@ -102,6 +109,7 @@ pub(crate) struct App {
     pub(crate) term_font: String, // passed to mintty as Font=; empty = mintty's own setting
     pub(crate) term_size: i32,    // points, mintty FontHeight=
     pub(crate) rc: String,
+    pub(crate) ssh_script: String,
     pub(crate) home: String,
     pub(crate) data_dir: PathBuf,
     pub(crate) dpi: u32,
@@ -113,6 +121,8 @@ pub(crate) struct App {
     pub(crate) tracking_nc: bool,
     pub(crate) closing: bool, // window close requested, waiting for tabs to exit
     pub(crate) focused: bool,
+    pub(crate) hotkeys_missing: Vec<i32>, // shortcuts another window still holds
+    pub(crate) misfits: u32, // polls in a row that found a pane out of place
     pub(crate) home_items: Vec<(RECT, HomeItem)>, // rebuilt on every paint of the home tab
     pub(crate) drag: Option<Drag>,
     pub(crate) resize: Option<Sash>, // pane border being dragged

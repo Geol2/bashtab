@@ -115,7 +115,7 @@ pub(crate) fn pick_images(tool: Tool) {
 /// Run an open or save dialog; false on cancel. The open dialog moves the
 /// process's current folder (which would keep that folder locked while we
 /// run), so it is put back; a full name buffer is reported, not ignored.
-fn file_dialog(ofn: &mut OPENFILENAMEW, save: bool) -> bool {
+pub(crate) fn file_dialog(ofn: &mut OPENFILENAMEW, save: bool) -> bool {
     let cwd = std::env::current_dir().ok();
     let ok = unsafe { if save { GetSaveFileNameW(ofn) } else { GetOpenFileNameW(ofn) } } != 0;
     if let Some(dir) = cwd {

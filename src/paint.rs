@@ -13,7 +13,9 @@ use crate::commands::*;
 use crate::drag::*;
 use crate::home::*;
 use crate::layout::*;
+use crate::list_page::Page;
 use crate::repos_view;
+use crate::ssh_view;
 use crate::status::*;
 use crate::win::*;
 
@@ -33,6 +35,7 @@ pub(crate) const C_DIM: u32 = rgb(150, 150, 156);
 pub(crate) const C_FAINT: u32 = rgb(100, 100, 106);
 const C_TERM_BG: u32 = rgb(0, 0, 0);
 const C_WSL: u32 = rgb(170, 110, 230);
+const C_SSH: u32 = rgb(60, 180, 190);
 pub(crate) const C_CARD: u32 = rgb(28, 28, 32);
 pub(crate) const C_CARD_HOVER: u32 = rgb(40, 40, 46);
 pub(crate) const C_CARD_EDGE: u32 = rgb(48, 48, 54);
@@ -168,6 +171,7 @@ pub(crate) fn profile_color(p: Option<&Profile>) -> u32 {
     match p {
         Some(Profile::GitBash) => C_ACCENT,
         Some(Profile::Wsl(_)) => C_WSL,
+        Some(Profile::Ssh(_)) => C_SSH,
         None => C_FAINT,
     }
 }
@@ -283,10 +287,10 @@ pub(crate) unsafe fn paint(hwnd: HWND) {
         Some(t) if t.is_home() => {
             let saved = SaveDC(mem);
             IntersectClipRect(mem, body.left, body.top, body.right, body.bottom);
-            if t.repos.is_some() {
-                repos_view::paint(mem, &body);
-            } else {
-                paint_home(mem, &body);
+            match t.list {
+                Some((Page::Repos, _)) => repos_view::paint(mem, &body),
+                Some((Page::Ssh, _)) => ssh_view::paint(mem, &body),
+                None => paint_home(mem, &body),
             }
             RestoreDC(mem, saved);
         }

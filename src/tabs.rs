@@ -20,6 +20,7 @@ use crate::app::*;
 use crate::commands::*;
 use crate::folders::*;
 use crate::layout::*;
+use crate::list_page::Page;
 use crate::paint::*;
 use crate::status::*;
 use crate::win::*;
@@ -73,13 +74,13 @@ pub(crate) struct Tab {
     pub(crate) focus: usize, // pane that has (or last had) the keyboard
     pub(crate) xs: Vec<f32>, // column borders as fractions of the width (empty = even)
     pub(crate) ys: Vec<f32>, // per column, where its two panes meet (empty = halves)
-    pub(crate) repos: Option<i32>, // home tab showing the repository list, scrolled this far
+    pub(crate) list: Option<(Page, i32)>, // home tab showing a list page, scrolled this far
     pub(crate) home_scroll: i32, // home page; painting keeps it inside the page
 }
 
 impl Tab {
     pub(crate) fn home() -> Tab {
-        Tab { panes: Vec::new(), focus: 0, xs: Vec::new(), ys: Vec::new(), repos: None, home_scroll: 0 }
+        Tab { panes: Vec::new(), focus: 0, xs: Vec::new(), ys: Vec::new(), list: None, home_scroll: 0 }
     }
     pub(crate) fn is_home(&self) -> bool {
         self.panes.is_empty()
@@ -137,7 +138,7 @@ fn resume_process(pid: u32) {
 pub(crate) fn start_term(slot: Option<usize>, profile: Profile, cwd: Option<&str>) {
     let Some(pane) = spawn_pane(profile, cwd) else { return };
     let a = app();
-    let tab = Tab { panes: vec![pane], focus: 0, xs: Vec::new(), ys: Vec::new(), repos: None, home_scroll: 0 };
+    let tab = Tab { panes: vec![pane], focus: 0, xs: Vec::new(), ys: Vec::new(), list: None, home_scroll: 0 };
     match slot.filter(|&i| a.tabs.get(i).is_some_and(Tab::is_home)) {
         Some(i) => {
             a.tabs[i] = tab;
@@ -191,6 +192,14 @@ fn spawn_pane(profile: Profile, cwd: Option<&str>) -> Option<Pane> {
             cmd.current_dir(&a.home)
                 .args(["-h", "error", &a.wsl, "-d", distro, "--cd"])
                 .raw_arg(format!("\"{dir}\""));
+        }
+        Profile::Ssh(host) => {
+            // the name goes through the environment, where nothing expands it
+            cmd.current_dir(&a.home)
+                .args(["/usr/bin/bash", "--noprofile", "--norc", &a.ssh_script])
+                .env_remove("BASH_ENV")
+                .env("MSYSTEM", "MINGW64")
+                .env("BASHTAB_SSH_HOST", host);
         }
     }
     match cmd.spawn() {
@@ -444,7 +453,7 @@ pub(crate) fn cd_in_tab(i: usize, path: &str) {
             let rest = path[2..].replace('\\', "/");
             format!("/mnt/{}{}", (b[0] as char).to_ascii_lowercase(), rest.trim_end_matches('/'))
         }
-        None => return,
+        Some(Profile::Ssh(_)) | None => return,
     };
     type_in_tab(i, &format!("cd '{}'", dir.replace('\'', r"'\''")), true);
 }
@@ -586,6 +595,16 @@ pub(crate) fn poll() {
     if relayout {
         layout();
         focus_active();
+    } else if out_of_place() {
+        // give up after a while on a window that won't take its place
+        a.misfits += 1;
+        if a.misfits <= 20 {
+            dlog("pane out of place");
+            layout();
+            redraw_active();
+        }
+    } else {
+        a.misfits = 0;
     }
     if changed {
         refresh();
