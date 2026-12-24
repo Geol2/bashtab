@@ -1,0 +1,127 @@
+//! The application state, and the types shared between the modules.
+
+use std::path::PathBuf;
+use std::ptr::null_mut;
+
+use windows_sys::Win32::Foundation::*;
+use windows_sys::Win32::Graphics::Gdi::*;
+
+use crate::{repos_view, Drag, Stats, Tab, Tool};
+
+#[derive(Clone, PartialEq)]
+pub(crate) enum Profile {
+    GitBash,
+    Wsl(String), // distribution name
+}
+
+impl Profile {
+    pub(crate) fn label(&self) -> &str {
+        match self {
+            Profile::GitBash => "Git Bash",
+            Profile::Wsl(d) => d,
+        }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq)]
+pub(crate) enum Hit {
+    None,
+    Tab(usize),
+    Close(usize),
+    Plus,
+    Menu,
+    Min,
+    Max,
+    CloseWin,
+    Home(usize), // index into App::home_items
+    Cmds,        // command panel toggle in the tab bar
+    Split,       // pane layout picker in the tab bar
+    Sash(Sash),  // border between panes, dragged to resize them
+    Cmd(usize),  // index into App::cmds
+    CmdEdit,
+}
+
+/// A draggable border: between columns `k` and `k+1`, or between the two
+/// panes stacked in column `c`.
+#[derive(Clone, Copy, PartialEq)]
+pub(crate) enum Sash {
+    Col(usize),
+    Row(usize),
+}
+
+#[derive(Clone)]
+pub(crate) enum HomeItem {
+    Profile(Profile),
+    Fav(usize),
+    AddFav,
+    Recent(usize),
+    FontPick,
+    FontSmaller,
+    FontBigger,
+    Convert(Tool),
+    ReposOpen,
+    ReposClose,
+    ReposScan,
+    Repo(usize), // index into App::repos.list
+}
+
+pub(crate) struct Fonts {
+    pub(crate) ui: HFONT,
+    pub(crate) bold: HFONT,
+    pub(crate) title: HFONT,
+    pub(crate) small: HFONT,
+    pub(crate) mono: HFONT,
+    pub(crate) icons: HFONT,
+}
+
+pub(crate) struct App {
+    pub(crate) main: HWND,
+    pub(crate) tabs: Vec<Tab>,
+    pub(crate) active: usize,
+    pub(crate) mintty: String,
+    pub(crate) wsl: String,
+    pub(crate) distros: Vec<String>, // default distribution first
+    pub(crate) favorites: Vec<String>,
+    pub(crate) recent: Vec<String>, // most recent first
+    pub(crate) repos: repos_view::Repos,
+    pub(crate) cmds: Vec<(String, String)>, // (name, command) from commands.txt
+    pub(crate) cmds_mtime: Option<std::time::SystemTime>,
+    pub(crate) cmds_open: bool, // panel shown beside terminal tabs
+    pub(crate) cmds_scroll: i32, // may be past the end; read it with cmds_scroll()
+    pub(crate) wheel_rest: i32, // wheel movement too small to scroll a pixel yet
+    // Git Bash panes switch their console to code page 65001, so Windows
+    // programs (java, …) that print UTF-8 show up right instead of being read
+    // as the system code page (949 on Korean Windows).
+    pub(crate) utf8_console: bool,
+    pub(crate) status_bar: bool, // thin bar at the bottom with CPU, memory, disk, clock
+    pub(crate) stats: Stats,
+    pub(crate) term_font: String, // passed to mintty as Font=; empty = mintty's own setting
+    pub(crate) term_size: i32,    // points, mintty FontHeight=
+    pub(crate) rc: String,
+    pub(crate) home: String,
+    pub(crate) data_dir: PathBuf,
+    pub(crate) dpi: u32,
+    pub(crate) fonts: Fonts,
+    pub(crate) icon_face: &'static str,
+    pub(crate) hover: Hit,
+    pub(crate) pressed: Hit,
+    pub(crate) tracking: bool,
+    pub(crate) tracking_nc: bool,
+    pub(crate) closing: bool, // window close requested, waiting for tabs to exit
+    pub(crate) focused: bool,
+    pub(crate) home_items: Vec<(RECT, HomeItem)>, // rebuilt on every paint of the home tab
+    pub(crate) drag: Option<Drag>,
+    pub(crate) resize: Option<Sash>, // pane border being dragged
+    pub(crate) converting: Option<Tool>, // the image conversion running (one at a time)
+}
+
+// Single-threaded Win32 UI; the window procedure is the only user.
+pub(crate) static mut APP: *mut App = null_mut();
+
+pub(crate) fn app() -> &'static mut App {
+    unsafe { &mut *APP }
+}
+
+pub(crate) fn scale(v: i32) -> i32 {
+    v * app().dpi as i32 / 96
+}

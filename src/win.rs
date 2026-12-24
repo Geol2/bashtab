@@ -7,7 +7,8 @@ use windows_sys::Win32::Foundation::*;
 use windows_sys::Win32::System::Registry::*;
 use windows_sys::Win32::UI::WindowsAndMessaging::*;
 
-use crate::{app, text};
+use crate::app::*;
+use crate::text;
 
 // not exported by windows-sys
 pub(crate) const WM_MOUSELEAVE: u32 = 0x02A3;
