@@ -13,6 +13,8 @@ mod convert_ui;
 mod drag;
 mod folders;
 mod git_setup;
+mod github;
+mod github_view;
 mod home;
 mod layout;
 mod menu;
@@ -66,6 +68,9 @@ const FAST_RC: &str = include_str!("../fast-rc.sh");
 
 /// Runs ssh in SSH tabs.
 const SSH_TAB: &str = include_str!("../ssh-tab.sh");
+
+/// Signs in to GitHub or clones, in a tab the GitHub page opens.
+const GITHUB_TAB: &str = include_str!("../github-tab.sh");
 
 const TIMER_POLL: usize = 1;
 const HK_NEW: i32 = 1;
@@ -475,6 +480,10 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
             repos_view::scan_done();
             return 0;
         }
+        github_view::WM_GITHUB_DONE => {
+            github_view::done();
+            return 0;
+        }
         WM_MOUSEWHEEL => {
             let (x, y) = mouse_xy(lp); // on the screen, unlike the button messages
             let mut pt = POINT { x, y };
@@ -553,6 +562,8 @@ fn main() {
         let _ = std::fs::write(&rc, FAST_RC.replace("\r\n", "\n"));
         let ssh_script = data_dir.join("ssh-tab.sh");
         let _ = std::fs::write(&ssh_script, SSH_TAB.replace("\r\n", "\n"));
+        let github_script = data_dir.join("github-tab.sh");
+        let _ = std::fs::write(&github_script, GITHUB_TAB.replace("\r\n", "\n"));
 
         APP = Box::into_raw(Box::new(App {
             main: null_mut(),
@@ -565,6 +576,7 @@ fn main() {
             favorites: Vec::new(),
             recent: Vec::new(),
             repos: Default::default(),
+            github: Default::default(),
             hosts: Vec::new(),
             cmds: Vec::new(),
             cmds_mtime: None,
@@ -581,6 +593,7 @@ fn main() {
             term_size: DEFAULT_FONT_SIZE,
             rc: rc.to_string_lossy().replace('\\', "/"),
             ssh_script: ssh_script.to_string_lossy().replace('\\', "/"),
+            github_script: github_script.to_string_lossy().replace('\\', "/"),
             home: std::env::var("USERPROFILE").unwrap_or_else(|_| ".".into()),
             data_dir,
             dpi: GetDpiForSystem().max(96),

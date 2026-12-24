@@ -34,6 +34,8 @@ pub struct Repo {
     pub owner: String,
     /// Checked-out branch, or a short commit id when detached.
     pub branch: String,
+    /// "owner/name" in lower case when the remote is on github.com, else empty.
+    pub github: String,
 }
 
 /// Every repository on the fixed drives, arranged for the list.
@@ -103,10 +105,12 @@ fn read_repo(dir: &Path) -> Option<Repo> {
     let head = git.join("HEAD");
     fs::metadata(&head).ok()?; // a leftover, empty .git is not a repository
     let common = small_file(&git.join("commondir")).map_or(git.clone(), |c| git.join(c.trim()));
-    let owner = small_file(&common.join("config")).and_then(|c| remote_url(&c)).map(|u| owner_of(&u)).unwrap_or_default();
+    let url = small_file(&common.join("config")).and_then(|c| remote_url(&c));
+    let owner = url.as_deref().map(owner_of).unwrap_or_default();
     Some(Repo {
         path: dir.to_string_lossy().into_owned(),
         owner: one_line(&owner),
+        github: url.as_deref().and_then(github_name).unwrap_or_default(),
         branch: one_line(&small_file(&head).map(|h| branch_of(&h)).unwrap_or_default()),
     })
 }
@@ -155,24 +159,36 @@ fn remote_url(config: &str) -> Option<String> {
     first
 }
 
-/// "Geol2" for GitHub, "host/owner" elsewhere. Leaves out user names,
-/// passwords and tokens, which a URL can carry before the '@'.
-fn owner_of(url: &str) -> String {
-    const LOCAL: &str = "이 PC의 다른 폴더";
+/// "owner/name" in lower case for a repository on github.com.
+fn github_name(url: &str) -> Option<String> {
+    let (_, path) = host_and_path(url).filter(|(h, _)| h == "github.com")?;
+    let path = path.trim_matches('/').to_lowercase();
+    let name = path.strip_suffix(".git").unwrap_or(&path);
+    crate::github::is_full_name(name).then(|| name.to_string())
+}
+
+/// Host (lower case, without user or port) and path of a remote URL; None
+/// for a folder.
+fn host_and_path(url: &str) -> Option<(String, &str)> {
     let b = url.as_bytes();
     let (authority, path) = if let Some((scheme, rest)) = url.split_once("://") {
         if scheme.eq_ignore_ascii_case("file") {
-            return LOCAL.into();
+            return None;
         }
         rest.split_once('/').unwrap_or((rest, ""))
     } else if url.starts_with(['/', '\\', '.']) || (b.len() > 1 && b[1] == b':') {
-        return LOCAL.into();
-    } else if let Some(scp) = url.split_once(':') {
-        scp // git@host:owner/repo.git
+        return None;
     } else {
-        return LOCAL.into();
+        url.split_once(':')? // git@host:owner/repo.git
     };
     let host = authority.rsplit('@').next().unwrap_or("").split(':').next().unwrap_or("").to_lowercase();
+    Some((host, path))
+}
+
+/// "Geol2" for GitHub, "host/owner" elsewhere. Leaves out user names,
+/// passwords and tokens, which a URL can carry before the '@'.
+fn owner_of(url: &str) -> String {
+    let Some((host, path)) = host_and_path(url) else { return "이 PC의 다른 폴더".into() };
     let owner = path.trim_matches('/').rsplit_once('/').map_or("", |(o, _)| o);
     match (host.as_str(), owner) {
         ("github.com", o) if !o.is_empty() => o.to_string(),
@@ -211,7 +227,7 @@ pub fn groups(repos: &[Repo]) -> impl Iterator<Item = &[Repo]> {
     repos.chunk_by(|a, b| a.owner.to_lowercase() == b.owner.to_lowercase())
 }
 
-// ---- cache: one "path <tab> owner <tab> branch" per line, already arranged ---
+// ---- cache: one "path <tab> owner <tab> branch <tab> github" per line ---
 
 pub fn load(file: &Path) -> Vec<Repo> {
     parse(&fs::read_to_string(file).unwrap_or_default())
@@ -222,7 +238,7 @@ pub fn save(file: &Path, repos: &[Repo]) {
 }
 
 fn format(repos: &[Repo]) -> String {
-    repos.iter().map(|r| format!("{}\t{}\t{}\n", r.path, r.owner, r.branch)).collect()
+    repos.iter().map(|r| format!("{}\t{}\t{}\t{}\n", r.path, r.owner, r.branch, r.github)).collect()
 }
 
 fn parse(text: &str) -> Vec<Repo> {
@@ -230,7 +246,12 @@ fn parse(text: &str) -> Vec<Repo> {
         .lines()
         .filter_map(|l| {
             let mut f = l.split('\t').map(String::from);
-            Some(Repo { path: f.next().filter(|p| !p.is_empty())?, owner: f.next()?, branch: f.next()? })
+            Some(Repo {
+                path: f.next().filter(|p| !p.is_empty())?,
+                owner: f.next()?,
+                branch: f.next()?,
+                github: f.next().unwrap_or_default(), // not in files before 0.9.0
+            })
         })
         .collect();
     arrange(&mut repos);
@@ -284,6 +305,22 @@ mod tests {
             ("file:///D:/repos/x", "이 PC의 다른 폴더"),
         ] {
             assert_eq!(owner_of(url), owner, "{url}");
+        }
+    }
+
+    #[test]
+    fn names_the_repository_on_github() {
+        for (url, name) in [
+            ("git@github.com:Geol2/Bash.tab.git", Some("geol2/bash.tab")),
+            ("https://github.com/Geol2/.claude/", Some("geol2/.claude")),
+            ("https://someone@GitHub.com/a/b.git", Some("a/b")),
+            ("ssh://git@github.com:22/a/b", Some("a/b")),
+            ("https://gitlab.com/a/b.git", None),
+            ("https://github.com/a", None),
+            ("https://github.com/a/b/c", None),
+            (r"D:\repos\x.git", None),
+        ] {
+            assert_eq!(github_name(url).as_deref(), name, "{url}");
         }
     }
 
@@ -346,12 +383,13 @@ mod tests {
 
     #[test]
     fn groups_by_owner_and_survives_the_cache() {
-        let r = |path: &str, owner: &str| Repo { path: path.into(), owner: owner.into(), branch: "main".into() };
+        let r = |path: &str, owner: &str| Repo { path: path.into(), owner: owner.into(), branch: "main".into(), github: "me/x".into() };
         let mut v = vec![r(r"D:\z", ""), r(r"D:\y", ""), r(r"D:\x", ""), r(r"D:\p10", "me"), r(r"D:\q", "Acme"), r(r"D:\p2", "Me")];
         arrange(&mut v);
         let names: Vec<Vec<&str>> = groups(&v).map(|g| g.iter().map(|r| name(&r.path)).collect()).collect();
         assert_eq!(names, [vec!["p2", "p10"], vec!["q"], vec!["x", "y", "z"]], "no remote comes last, however many");
         assert_eq!(parse(&format(&v)), v);
+        assert_eq!(parse("D:\\a\tme\tmain\n")[0].github, "", "a file from an older version");
         assert_eq!(parse("\n\tx\ty\nonly-a-path\n"), [], "damaged lines are dropped");
     }
 

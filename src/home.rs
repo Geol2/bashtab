@@ -6,6 +6,7 @@ use windows_sys::Win32::Graphics::Gdi::*;
 use crate::app::*;
 use crate::convert_ui::*;
 use crate::folders::*;
+use crate::github_view;
 use crate::layout::*;
 use crate::list_page;
 use crate::paint::*;
@@ -44,6 +45,13 @@ pub(crate) fn home_click(i: usize) {
         HomeItem::SshEdit => ssh_view::edit_config(),
         HomeItem::Ssh(i) => ssh_view::connect(slot, i),
         HomeItem::ReposScan => repos_view::scan(),
+        HomeItem::GitHubOpen => github_view::open(),
+        HomeItem::GitHubReload => github_view::reload(),
+        HomeItem::GitHub(i) => github_view::toggle(i),
+        HomeItem::GitHubAll => github_view::toggle_all(),
+        HomeItem::GitHubClone => github_view::clone_picked(),
+        HomeItem::GitHubLogin => github_view::login(),
+        HomeItem::GhSite => github_view::gh_site(),
         HomeItem::Repo(r) => {
             if let Some(path) = a.repos.list.get(r).map(|r| r.path.clone()) {
                 start_term(slot, Profile::GitBash, Some(&path));

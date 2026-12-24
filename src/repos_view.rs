@@ -11,6 +11,7 @@ use windows_sys::Win32::System::Threading::*;
 use windows_sys::Win32::UI::WindowsAndMessaging::*;
 
 use crate::app::*;
+use crate::github_view;
 use crate::list_page::*;
 use crate::paint::*;
 use crate::repos::{self, Repo};
@@ -24,7 +25,7 @@ const STALE_SECS: u64 = 300;
 #[derive(Default)]
 pub struct Repos {
     pub list: Vec<Repo>, // arranged: groups are contiguous
-    scanning: bool,
+    pub(crate) scanning: bool,
     scanned: Option<Instant>,
 }
 
@@ -47,6 +48,10 @@ pub fn card_text() -> String {
 /// Show the page, on top of a fresh search if needed.
 pub fn open() {
     show(Some(Page::Repos));
+    scan_if_stale();
+}
+
+pub fn scan_if_stale() {
     if app().repos.scanned.is_none_or(|t| t.elapsed().as_secs() > STALE_SECS) {
         scan();
     }
@@ -80,6 +85,7 @@ pub fn scan_done() {
         // the rows moved: a click that began on the old list must not land
         a.hover = Hit::None;
         a.pressed = Hit::None;
+        github_view::settle();
     }
     refresh();
 }
@@ -90,7 +96,8 @@ pub unsafe fn paint(dc: HDC, body: &RECT) {
     let title = if n == 0 { "Git 저장소".to_string() } else { format!("Git 저장소 {n}") };
     let hint = "클릭: Git Bash로 열기 · 우클릭: WSL로 열기 / 즐겨찾기에 추가";
     let again = if a.repos.scanning { ("찾는 중…", None) } else { ("다시 찾기", Some(HomeItem::ReposScan)) };
-    let f = paint_frame(dc, body, &title, hint, &[again]);
+    let github = ("GitHub 저장소", Some(HomeItem::GitHubOpen));
+    let f = paint_frame(dc, body, &title, hint, &[github, again]);
     if n == 0 {
         f.paint_empty(dc, if a.repos.scanning { "이 PC에서 git 저장소를 찾고 있어요…" } else { "찾은 git 저장소가 없어요" });
         return;

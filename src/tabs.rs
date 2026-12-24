@@ -20,6 +20,7 @@ use crate::app::*;
 use crate::closing::close_panes;
 use crate::commands::*;
 use crate::folders::*;
+use crate::github_view;
 use crate::layout::*;
 use crate::list_page::Page;
 use crate::paint::*;
@@ -138,7 +139,12 @@ fn resume_process(pid: u32) {
 /// Start a terminal. `slot` is a home tab to turn into the terminal;
 /// with `None` a new tab is appended.
 pub(crate) fn start_term(slot: Option<usize>, profile: Profile, cwd: Option<&str>) {
-    let Some(pane) = spawn_pane(profile, cwd) else { return };
+    start_term_with(slot, profile, cwd, &[]);
+}
+
+/// start_term with more environment variables; false if it didn't start.
+pub(crate) fn start_term_with(slot: Option<usize>, profile: Profile, cwd: Option<&str>, env: &[(&str, &str)]) -> bool {
+    let Some(pane) = spawn_pane(profile, cwd, env) else { return false };
     let a = app();
     let mut tab = Tab { panes: vec![pane], ..Tab::home() };
     match slot.filter(|&i| a.tabs.get(i).is_some_and(Tab::is_home)) {
@@ -154,10 +160,11 @@ pub(crate) fn start_term(slot: Option<usize>, profile: Profile, cwd: Option<&str
     }
     layout();
     refresh();
+    true
 }
 
 /// Launch mintty for `profile`; its window is adopted later by poll().
-fn spawn_pane(profile: Profile, cwd: Option<&str>) -> Option<Pane> {
+fn spawn_pane(profile: Profile, cwd: Option<&str>, extra: &[(&str, &str)]) -> Option<Pane> {
     if let Profile::Wsl(distro) = &profile {
         ensure_wsl_access(distro);
     }
@@ -171,6 +178,7 @@ fn spawn_pane(profile: Profile, cwd: Option<&str>) -> Option<Pane> {
     if let Some(env) = fresh_env() {
         cmd.env_clear().envs(env);
     }
+    cmd.envs(extra.iter().copied());
     cmd.args(["--nodaemon", "-w", "hide", "-B", "void", "-o", "SwitchShortcuts=no", "-o", "CtrlShiftShortcuts=yes"])
         .args(["-o", "ConfirmExit=no"]) // closing.rs asks, once for all windows
         .args(["-t", profile.label()]);
@@ -226,6 +234,12 @@ fn spawn_pane(profile: Profile, cwd: Option<&str>) -> Option<Pane> {
             None
         }
     }
+}
+
+/// fresh_env, or else the environment bashtab was started with.
+pub(crate) fn current_env() -> Vec<(String, String)> {
+    let own = || std::env::vars_os().map(|(k, v)| (k.to_string_lossy().into_owned(), v.to_string_lossy().into_owned())).collect();
+    fresh_env().unwrap_or_else(own)
 }
 
 /// The user's environment as a fresh logon would get it (registry user +
@@ -312,7 +326,7 @@ pub(crate) fn split_tab(i: usize, n: usize) {
         return;
     }
     while t.panes.len() < n {
-        let Some(p) = spawn_pane(profile.clone(), cwd.as_deref()) else { break };
+        let Some(p) = spawn_pane(profile.clone(), cwd.as_deref(), &[]) else { break };
         t.panes.push(p);
         t.focus = t.panes.len() - 1;
     }
@@ -434,6 +448,7 @@ pub(crate) fn activate(i: usize) {
     layout();
     focus_active();
     refresh();
+    github_view::shown();
 }
 
 pub(crate) fn spawn_default_wsl() {
@@ -539,7 +554,7 @@ pub(crate) fn restart_tab(i: usize) {
     let Some(old) = t.panes.get_mut(j) else { return };
     let profile = old.profile.clone();
     old.kill_tree();
-    if let Some(p) = spawn_pane(profile, None) {
+    if let Some(p) = spawn_pane(profile, None, &[]) {
         t.panes[j] = p;
     }
     layout();

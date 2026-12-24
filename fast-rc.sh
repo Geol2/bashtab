@@ -66,3 +66,6 @@ __gbt_git_completion() {
 
 # user's own config
 [[ -f ~/.bashrc ]] && . ~/.bashrc
+
+# a tab opened to sign in to GitHub or to clone does that first
+if [[ -n $BASHTAB_GITHUB ]]; then . "$BASHTAB_GITHUB_SH"; fi

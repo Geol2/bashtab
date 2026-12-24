@@ -8,6 +8,7 @@ use windows_sys::Win32::Graphics::Gdi::*;
 
 use crate::convert_ui::*;
 use crate::drag::*;
+use crate::github_view;
 use crate::repos_view;
 use crate::ssh::Host;
 use crate::status::*;
@@ -71,6 +72,13 @@ pub(crate) enum HomeItem {
     ReposOpen,
     ReposScan,
     Repo(usize), // index into App::repos.list
+    GitHubOpen,
+    GitHubReload,
+    GitHub(usize), // tick a repository, index into the list on GitHub
+    GitHubAll,
+    GitHubClone,
+    GitHubLogin,
+    GhSite,
     SshOpen,
     SshAdd,
     SshEdit,
@@ -96,6 +104,7 @@ pub(crate) struct App {
     pub(crate) favorites: Vec<String>,
     pub(crate) recent: Vec<String>, // most recent first
     pub(crate) repos: repos_view::Repos,
+    pub(crate) github: github_view::GitHub,
     pub(crate) hosts: Vec<Host>, // servers in ~/.ssh/config
     pub(crate) cmds: Vec<(String, String)>, // (name, command) from commands.txt
     pub(crate) cmds_mtime: Option<std::time::SystemTime>,
@@ -115,6 +124,7 @@ pub(crate) struct App {
     pub(crate) term_size: i32,    // points, mintty FontHeight=
     pub(crate) rc: String,
     pub(crate) ssh_script: String,
+    pub(crate) github_script: String,
     pub(crate) home: String,
     pub(crate) data_dir: PathBuf,
     pub(crate) dpi: u32,

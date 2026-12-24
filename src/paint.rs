@@ -11,6 +11,7 @@ use windows_sys::Win32::UI::WindowsAndMessaging::*;
 use crate::app::*;
 use crate::commands::*;
 use crate::drag::*;
+use crate::github_view;
 use crate::home::*;
 use crate::layout::*;
 use crate::list_page::Page;
@@ -308,6 +309,7 @@ pub(crate) unsafe fn paint(hwnd: HWND) {
             IntersectClipRect(mem, body.left, body.top, body.right, body.bottom);
             match t.list {
                 Some((Page::Repos, _)) => repos_view::paint(mem, &body),
+                Some((Page::GitHub, _)) => github_view::paint(mem, &body),
                 Some((Page::Ssh, _)) => ssh_view::paint(mem, &body),
                 None => paint_home(mem, &body),
             }

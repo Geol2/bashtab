@@ -11,6 +11,7 @@ use crate::paint::*;
 #[derive(Clone, Copy, PartialEq)]
 pub(crate) enum Page {
     Repos,
+    GitHub,
     Ssh,
 }
 
@@ -120,6 +121,14 @@ impl Frame {
     /// Card `i` of a group starting at `y`: a name, a note on the right and a
     /// second line. Skipped when scrolled out of sight.
     pub(crate) unsafe fn paint_card(&self, dc: HDC, y: i32, i: usize, name: &str, note: &str, line: &str, item: HomeItem) {
+        self.paint_tick_card(dc, y, i, None, name, note, line, item);
+    }
+
+    /// paint_card with a check box in front of the name.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) unsafe fn paint_tick_card(
+        &self, dc: HDC, y: i32, i: usize, tick: Option<bool>, name: &str, note: &str, line: &str, item: HomeItem,
+    ) {
         let a = app();
         let gap = scale(12);
         let w = (self.width - gap) / 2;
@@ -133,9 +142,18 @@ impl Frame {
         }
         let hovered = a.hover == Hit::Home(a.home_items.len());
         round_rect(dc, &r, scale(10), if hovered { C_CARD_HOVER } else { C_CARD }, Some(C_CARD_EDGE));
+        if let Some(on) = tick {
+            let (left, top) = (r.left + scale(14), r.top + scale(8));
+            let b = RECT { left, top, right: left + scale(14), bottom: top + scale(14) };
+            round_rect(dc, &b, scale(3), if on { C_ACCENT } else { C_CARD }, Some(if on { C_ACCENT } else { C_DIM }));
+            if on {
+                text(dc, a.fonts.icons, "\u{E73E}", &b, C_TEXT, DT_CENTER | ONE_LINE);
+            }
+        }
         let line1 = RECT { left: r.left + scale(14), top: r.top + scale(4), right: r.right - scale(14), bottom: r.top + scale(25) };
         let split = if note.is_empty() { line1.right } else { line1.right - scale(110) };
-        text(dc, a.fonts.bold, name, &RECT { right: split - scale(8), ..line1 }, C_TEXT, DT_LEFT | DT_END_ELLIPSIS | ONE_LINE);
+        let name_left = line1.left + if tick.is_some() { scale(22) } else { 0 };
+        text(dc, a.fonts.bold, name, &RECT { left: name_left, right: split - scale(8), ..line1 }, C_TEXT, DT_LEFT | DT_END_ELLIPSIS | ONE_LINE);
         text(dc, a.fonts.mono, note, &RECT { left: split, ..line1 }, C_DIM, DT_RIGHT | DT_END_ELLIPSIS | ONE_LINE);
         let line2 = RECT { top: r.top + scale(24), bottom: r.bottom - scale(4), ..line1 };
         text(dc, a.fonts.small, line, &line2, C_FAINT, DT_LEFT | DT_PATH_ELLIPSIS | ONE_LINE);

@@ -24,6 +24,10 @@ exe 하나(약 800KB)에 런타임도 필요 없습니다.
     - 클릭하면 그 폴더에서 Git Bash, 우클릭하면 WSL로 열기 / 열린 탭에서 이동 / 즐겨찾기에 추가
     - 결과를 저장해 두고 바로 보여 주며, 목록을 열 때(5분에 한 번) 뒤에서 다시 찾음. "다시 찾기"로 바로 새로 고칠 수도 있음
     - `node_modules`, `AppData`, 숨김 폴더(`.cargo` 등) 안쪽과 저장소 안의 하위 저장소는 찾지 않음. 드라이브에서 8단계 깊이까지 찾음
+  - **GitHub 저장소**: "Git 저장소" 화면 오른쪽 위의 버튼. 내 GitHub 계정에서 볼 수 있는 저장소(내 것, 협업, 조직)를 소유자별로 보여 줌
+    - 이 PC에 있는 것은 "이 PC에 있음"과 폴더가 표시되고 클릭하면 Git Bash로 열림. GitHub에서 이름을 바꾼 저장소도 알아봄
+    - 없는 것은 클릭해서 고르고(또는 "모두 선택") "받기"를 누르면, 고른 폴더 안에 새 탭에서 차례로 `gh repo clone`. 같은 이름의 폴더가 이미 있으면 건드리지 않고 건너뜀
+    - [GitHub CLI](https://cli.github.com)(`gh`)가 필요하고 그 로그인을 그대로 씀. 로그인하지 않았으면 "GitHub 로그인" 버튼이 나옴. bashtab은 토큰을 읽거나 저장하지 않음
   - **열린 탭을 그 폴더로 이동**: 터미널 탭을 우클릭해 "이동: 폴더"를 고르면 그 탭의 셸에 `cd`를 입력해 줌 (WSL 탭은 `/mnt/d/...`로 바꿔서)
   - 단축키 안내
 - **WSL 탭**: 홈 화면이나 `+` 옆 `▾` 메뉴에서 설치된 WSL 배포판(Ubuntu 등)을 골라 같은 창에서 열기
@@ -121,7 +125,7 @@ cargo build --release   # target/release/bashtab.exe
 `v*` 태그를 push하면 GitHub Actions가 exe를 빌드해 Release에 올리고, Scoop manifest(`bucket/bashtab.json`)의 버전과 해시를 갱신합니다.
 
 ```bash
-git tag v0.8.1 && git push origin v0.8.1
+git tag v0.9.0 && git push origin v0.9.0
 ```
 
 `BASHTAB_LOG=1` 환경 변수를 주고 실행하면 `%LOCALAPPDATA%\bashtab\debug.log`에 디버그 로그를 남깁니다.
