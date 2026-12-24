@@ -10,9 +10,10 @@ use windows_sys::Win32::UI::WindowsAndMessaging::*;
 
 use crate::app::*;
 use crate::layout::*;
+use crate::menu::*;
 use crate::settings::*;
 use crate::tabs::*;
-use crate::{fill, paint_thumb, popup, refresh, round_rect, text, C_BAR, C_CARD, C_CARD_EDGE, C_CARD_HOVER, C_DIM, C_FAINT, C_HOVER, C_SEP, C_TEXT, MENU_EDIT_CMDS, MENU_RUN, MENU_TYPE, ONE_LINE};
+use crate::{fill, paint_thumb, refresh, round_rect, text, C_BAR, C_CARD, C_CARD_EDGE, C_CARD_HOVER, C_DIM, C_FAINT, C_HOVER, C_SEP, C_TEXT, ONE_LINE};
 
 const DEFAULT_COMMANDS: &str = "\
 # bashtab 자주 쓰는 명령: 한 줄에 하나씩 적어요.
