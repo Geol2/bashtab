@@ -1,4 +1,5 @@
-//! The "서버 추가" window: adds a server to ~/.ssh/config.
+//! The window that adds a server to ~/.ssh/config, or a PC to the Remote
+//! Desktop list.
 
 use std::mem::{size_of, zeroed};
 use std::ptr::{null, null_mut};
@@ -15,31 +16,66 @@ use windows_sys::Win32::UI::WindowsAndMessaging::*;
 use crate::app::*;
 use crate::convert_ui::file_dialog;
 use crate::paint::*;
+use crate::rdp;
+use crate::rdp_view;
 use crate::ssh::{self, NewHost};
 use crate::ssh_view;
 use crate::tabs::*;
 use crate::win::*;
 
 const W: i32 = 440;
-const H: i32 = 410;
 const ID_BROWSE: i32 = 10;
-const FIELDS: [(&str, &str); 5] = [
+const KEY_FILE: usize = 4;
+
+#[derive(Clone, Copy, PartialEq)]
+pub(crate) enum Kind {
+    Ssh,
+    Rdp,
+}
+
+/// Label and example of each field.
+const SSH_FIELDS: [(&str, &str); 5] = [
     ("이름 (목록에 보일 이름)", "예: 개발서버"),
     ("주소", "예: 192.168.0.10"),
     ("사용자", "예: ubuntu (비우면 Windows 사용자 이름)"),
     ("포트", "22"),
     ("키 파일", "비우면 기본 키나 비밀번호로 접속"),
 ];
+const RDP_FIELDS: [(&str, &str); 3] = [
+    ("이름 (목록에 보일 이름)", "예: 사무실 PC"),
+    ("주소", "예: 192.168.0.10 또는 PC 이름"),
+    ("포트", "3389"),
+];
+
+impl Kind {
+    fn fields(self) -> &'static [(&'static str, &'static str)] {
+        match self {
+            Kind::Ssh => &SSH_FIELDS,
+            Kind::Rdp => &RDP_FIELDS,
+        }
+    }
+    fn title(self) -> &'static str {
+        match self {
+            Kind::Ssh => "서버 추가",
+            Kind::Rdp => "원격 데스크톱 PC 추가",
+        }
+    }
+    fn height(self) -> i32 {
+        110 + 60 * self.fields().len() as i32
+    }
+}
 
 struct Form {
     hwnd: HWND,
-    edits: [HWND; 5],
+    kind: Kind,
+    edits: [HWND; 5], // null past the last field
     brush: HBRUSH, // background of the edits
     error: String,
 }
 
 // Like OPTIONS: one window at most, used from the UI thread only.
-static mut FORM: Form = Form { hwnd: null_mut(), edits: [null_mut(); 5], brush: null_mut(), error: String::new() };
+const CLOSED: Form = Form { hwnd: null_mut(), kind: Kind::Ssh, edits: [null_mut(); 5], brush: null_mut(), error: String::new() };
+static mut FORM: Form = CLOSED;
 
 #[allow(static_mut_refs)]
 fn form() -> &'static mut Form {
@@ -56,16 +92,20 @@ fn label_top(i: usize) -> i32 {
     scale(18 + 60 * i as i32)
 }
 
-pub(crate) fn show() {
+pub(crate) fn show(kind: Kind) {
     let f = form();
     unsafe {
         if !f.hwnd.is_null() {
-            SetForegroundWindow(f.hwnd);
-            return;
+            if f.kind == kind {
+                SetForegroundWindow(f.hwnd);
+                return;
+            }
+            DestroyWindow(f.hwnd);
         }
+        f.kind = kind;
         let a = app();
         let hinst = GetModuleHandleW(null());
-        let class = wide("BashtabSshForm");
+        let class = wide("BashtabServerForm");
         let wc = WNDCLASSEXW {
             cbSize: size_of::<WNDCLASSEXW>() as u32,
             lpfnWndProc: Some(form_proc),
@@ -77,14 +117,14 @@ pub(crate) fn show() {
         };
         RegisterClassExW(&wc); // fails harmlessly when already registered
         let style = WS_CAPTION | WS_SYSMENU | WS_POPUP | WS_CLIPCHILDREN;
-        let mut r = RECT { left: 0, top: 0, right: scale(W), bottom: scale(H) };
+        let mut r = RECT { left: 0, top: 0, right: scale(W), bottom: scale(kind.height()) };
         AdjustWindowRectEx(&mut r, style, 0, 0);
         let (w, h) = (r.right - r.left, r.bottom - r.top);
         let mut m: RECT = zeroed();
         GetWindowRect(a.main, &mut m);
         let x = m.left + (m.right - m.left - w) / 2;
         let y = m.top + (m.bottom - m.top - h) / 3;
-        f.hwnd = CreateWindowExW(0, class.as_ptr(), wide("서버 추가").as_ptr(), style, x, y, w, h, a.main, null_mut(), hinst, null());
+        f.hwnd = CreateWindowExW(0, class.as_ptr(), wide(kind.title()).as_ptr(), style, x, y, w, h, a.main, null_mut(), hinst, null());
         if f.hwnd.is_null() {
             return;
         }
@@ -103,16 +143,18 @@ pub(crate) fn show() {
             SetWindowTheme(h, wide("DarkMode_Explorer").as_ptr(), null());
             h
         };
-        for (i, (_, cue)) in FIELDS.iter().enumerate() {
+        for (i, (_, cue)) in kind.fields().iter().enumerate() {
             let top = label_top(i) + scale(22);
-            let r = RECT { left, top, right: if i == 4 { right - scale(92) } else { right }, bottom: top + scale(25) };
+            let r = RECT { left, top, right: if kind == Kind::Ssh && i == KEY_FILE { right - scale(92) } else { right }, bottom: top + scale(25) };
             f.edits[i] = child("EDIT", "", WS_BORDER | ES_AUTOHSCROLL as u32, 100 + i as i32, r);
             SendMessageW(f.edits[i], EM_SETCUEBANNER, 1, wide(cue).as_ptr() as LPARAM);
             SendMessageW(f.edits[i], EM_SETLIMITTEXT, 500, 0);
         }
-        let top = label_top(4) + scale(22);
-        child("BUTTON", "찾아보기", 0, ID_BROWSE, RECT { left: right - scale(84), top, right, bottom: top + scale(25) });
-        let top = scale(H - 24 - 30);
+        if kind == Kind::Ssh {
+            let top = label_top(KEY_FILE) + scale(22);
+            child("BUTTON", "찾아보기", 0, ID_BROWSE, RECT { left: right - scale(84), top, right, bottom: top + scale(25) });
+        }
+        let top = scale(kind.height() - 24 - 30);
         child("BUTTON", "저장", BS_DEFPUSHBUTTON as u32, IDOK, RECT { left: right - scale(184), top, right: right - scale(96), bottom: top + scale(30) });
         child("BUTTON", "취소", 0, IDCANCEL, RECT { left: right - scale(88), top, right, bottom: top + scale(30) });
         ShowWindow(f.hwnd, SW_SHOW);
@@ -128,10 +170,19 @@ fn field(i: usize) -> String {
 
 fn save() {
     let f = form();
-    let new = NewHost { alias: field(0), host: field(1), user: field(2), port: field(3), key: field(4) };
-    match ssh::add(&ssh_view::ssh_dir(), &new) {
+    let added = match f.kind {
+        Kind::Ssh => {
+            let new = NewHost { alias: field(0), host: field(1), user: field(2), port: field(3), key: field(KEY_FILE) };
+            ssh::add(&ssh_view::ssh_dir(), &new)
+        }
+        Kind::Rdp => rdp::add(&rdp_view::list_file(), &field(0), &field(1), &field(2)),
+    };
+    match added {
         Ok(()) => {
-            ssh_view::reload();
+            match f.kind {
+                Kind::Ssh => ssh_view::reload(),
+                Kind::Rdp => rdp_view::reload(),
+            }
             unsafe { DestroyWindow(f.hwnd) };
         }
         Err(e) => {
@@ -158,7 +209,7 @@ fn browse() {
     ofn.lpstrInitialDir = dir.as_ptr();
     ofn.Flags = OFN_EXPLORER | OFN_FILEMUSTEXIST | OFN_HIDEREADONLY;
     if file_dialog(&mut ofn, false) {
-        unsafe { SetWindowTextW(f.edits[4], buf.as_ptr()) };
+        unsafe { SetWindowTextW(f.edits[KEY_FILE], buf.as_ptr()) };
     }
 }
 
@@ -174,10 +225,10 @@ unsafe extern "system" fn form_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM
             fill(dc, &rc, C_ACTIVE);
             SetBkMode(dc, TRANSPARENT as _);
             let line = |top: i32| RECT { left: scale(24), top, right: rc.right - scale(24), bottom: top + scale(20) };
-            for (i, (label, _)) in FIELDS.iter().enumerate() {
+            for (i, (label, _)) in f.kind.fields().iter().enumerate() {
                 text(dc, a.fonts.ui, label, &line(label_top(i)), C_DIM, DT_LEFT | ONE_LINE);
             }
-            text(dc, a.fonts.ui, &f.error, &line(scale(H - 24 - 30 - 28)), C_ACCENT, DT_LEFT | DT_END_ELLIPSIS | ONE_LINE);
+            text(dc, a.fonts.ui, &f.error, &line(scale(f.kind.height() - 24 - 30 - 28)), C_ACCENT, DT_LEFT | DT_END_ELLIPSIS | ONE_LINE);
             EndPaint(hwnd, &ps);
             return 0;
         }
@@ -205,7 +256,7 @@ unsafe extern "system" fn form_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM
         }
         WM_DESTROY => {
             DeleteObject(f.brush as _);
-            *f = Form { hwnd: null_mut(), edits: [null_mut(); 5], brush: null_mut(), error: String::new() };
+            *f = CLOSED;
             focus_active();
             return 0;
         }

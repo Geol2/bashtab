@@ -15,6 +15,7 @@ use crate::github_view;
 use crate::home::*;
 use crate::layout::*;
 use crate::list_page::Page;
+use crate::rdp_view;
 use crate::repos_view;
 use crate::ssh_view;
 use crate::status::*;
@@ -311,6 +312,7 @@ pub(crate) unsafe fn paint(hwnd: HWND) {
                 Some((Page::Repos, _)) => repos_view::paint(mem, &body),
                 Some((Page::GitHub, _)) => github_view::paint(mem, &body),
                 Some((Page::Ssh, _)) => ssh_view::paint(mem, &body),
+                Some((Page::Rdp, _)) => rdp_view::paint(mem, &body),
                 None => paint_home(mem, &body),
             }
             RestoreDC(mem, saved);

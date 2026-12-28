@@ -4,7 +4,7 @@ Git Bash 전용 탭 터미널 (Windows).
 
 Git for Windows에 들어 있는 **진짜 mintty 창**을 탭 안에 그대로 끼워 넣습니다.
 터미널을 새로 구현하지 않기 때문에 글꼴·색·`~/.minttyrc` 설정이 평소 Git Bash와 똑같고,
-exe 하나(약 800KB)에 런타임도 필요 없습니다.
+exe 하나(약 950KB)에 런타임도 필요 없습니다.
 
 ## 특징
 
@@ -16,6 +16,10 @@ exe 하나(약 800KB)에 런타임도 필요 없습니다.
   - 빈 곳을 끌어 창 이동, 더블클릭으로 최대화, Win11 스냅 레이아웃(최대화 버튼에 마우스 올리기) 지원
 - **홈 화면**: 처음 켜거나 `+`를 누르면 열리는 새 탭 화면
   - 오른쪽 위에 지금 켜져 있는 bashtab의 버전이 나오고, 누르면 그 버전의 변경 내용(GitHub 릴리스)이 열림. 파일 속성 → 자세히에서도 볼 수 있음
+  - **업데이트**: 새 버전이 나오면 버전 왼쪽에 "v0.0.0로 업데이트" 버튼이 생김. 누르면 새 exe를 받아 SHA-256을 확인하고 바꿔 둠. "다시 시작해서 적용"을 누르거나 다음에 켜면 새 버전이 됨
+    - 켤 때와 6시간마다 이 저장소의 [`bucket/bashtab.json`](bucket/bashtab.json)을 읽어서 확인. 끄려면 `settings.ini`에 `update_check=0`
+    - Scoop으로 설치했으면 bashtab을 닫고 `scoop update bashtab`을 실행한 뒤 다시 엶
+    - 쓰기 권한이 없는 폴더(`C:\Program Files` 등)에 두었으면 바꾸지 못하고 다운로드 페이지를 안내함
   - 셸 카드(Git Bash / WSL 배포판)를 눌러 그 탭에서 바로 시작
   - 즐겨찾는 폴더: 폴더를 끌어다 놓거나 "+ 폴더 추가"로 등록, 클릭하면 그 폴더에서 Git Bash, 우클릭하면 WSL로 열기 / 제거
   - **글꼴**: 설치된 고정폭 글꼴과 크기를 골라 터미널 글꼴로 사용 (기본 Consolas 11pt, 새 탭부터 적용)
@@ -40,6 +44,10 @@ exe 하나(약 800KB)에 런타임도 필요 없습니다.
   - "+ 서버 추가": 이름·주소·사용자·포트·키 파일을 적으면 `~/.ssh/config` 끝에 덧붙임. 고치거나 지우는 것은 "설정 파일 열기"에서
   - 접속이 안 되거나 끊기면 탭을 남겨 두고, Enter로 다시 접속 / `q`로 닫기
   - 비밀번호는 저장하지 않음. 필요하면 ssh가 터미널에서 물어봄
+- **원격 데스크톱**: 홈 화면의 "원격 데스크톱"이나 `▾` 메뉴에서 등록한 PC를 고르면 Windows의 원격 데스크톱(`mstsc`)이 새 창으로 열림
+  - "+ PC 추가"로 이름·주소·포트를 등록. 고치거나 지우는 것은 "목록 편집"에서 (`%LOCALAPPDATA%\bashtab\desktops.txt`, 한 줄에 `[이름] 주소:포트`)
+  - 접속을 받는 PC는 Windows Pro 이상이고 설정에서 원격 데스크톱을 켜 두어야 함. 밖에서 접속할 때는 포트를 인터넷에 열지 말고 VPN을 쓰는 것을 권장
+  - 비밀번호는 bashtab이 묻거나 저장하지 않음. 접속 창에서 "기억하기"를 고르면 Windows가 보관
 - 가벼운 시작 스크립트: `/etc/profile` 대신 외부 프로세스를 띄우지 않는 [`fast-rc.sh`](fast-rc.sh) 사용
   - Git Bash와 같은 프롬프트(git 브랜치 표시 포함), git 자동완성(첫 Tab에 로드), `~/.bashrc` 유지
 - **화면 나누기**: 한 탭을 최대 6개 터미널로 나눠 보기 (2 = 좌우, 3 = 왼쪽 + 오른쪽 위아래, 4 = 2×2, 5, 6 = 3×2)
@@ -78,7 +86,7 @@ exe 하나(약 800KB)에 런타임도 필요 없습니다.
 | Ctrl+Shift+T | 새 Git Bash 탭 |
 | Ctrl+Shift+L | 새 WSL 탭 (기본 배포판) |
 | Ctrl+Shift+D | 지금 탭에 창 하나 추가 (화면 나누기) |
-| `▾` / `+` 우클릭 | 셸 선택 메뉴 (홈 / Git Bash / WSL 배포판 / SSH 서버) |
+| `▾` / `+` 우클릭 | 셸 선택 메뉴 (홈 / Git Bash / WSL 배포판 / SSH 서버 / 원격 데스크톱) |
 | Ctrl+Shift+W / 휠클릭 / × | 탭 닫기 (고정한 탭은 제외) |
 | 명령 패널 클릭 / 우클릭 | 그 명령 실행 / 실행·입력만·편집 메뉴 |
 | 홈 화면·Git 저장소 목록·명령 패널·탭 줄에서 휠 | 스크롤 |
@@ -126,11 +134,11 @@ cargo build --release   # target/release/bashtab.exe
 `v*` 태그를 push하면 GitHub Actions가 exe를 빌드해 Release에 올리고, Scoop manifest(`bucket/bashtab.json`)의 버전과 해시를 갱신합니다.
 
 ```bash
-git tag v0.9.1 && git push origin v0.9.1
+git tag v0.10.0 && git push origin v0.10.0
 ```
 
 `BASHTAB_LOG=1` 환경 변수를 주고 실행하면 `%LOCALAPPDATA%\bashtab\debug.log`에 디버그 로그를 남깁니다.
-즐겨찾는 폴더는 `%LOCALAPPDATA%\bashtab\favorites.txt`에 한 줄에 하나씩, 최근 폴더는 `recent.txt`에, 찾은 git 저장소 목록은 `repos.txt`에, 자주 쓰는 명령은 `commands.txt`에, 글꼴·패널 설정은 `settings.ini`(`font=`, `font_size=`, `commands_panel=`)에 저장됩니다.
+즐겨찾는 폴더는 `%LOCALAPPDATA%\bashtab\favorites.txt`에 한 줄에 하나씩, 최근 폴더는 `recent.txt`에, 찾은 git 저장소 목록은 `repos.txt`에, 자주 쓰는 명령은 `commands.txt`에, 원격 데스크톱 목록은 `desktops.txt`에, 글꼴·패널 설정은 `settings.ini`(`font=`, `font_size=`, `commands_panel=`)에 저장됩니다.
 
 ## 아이콘
 

@@ -21,14 +21,17 @@ mod menu;
 mod paint;
 mod list_page;
 mod pdf;
+mod rdp;
+mod rdp_view;
 mod repos;
 mod repos_view;
+mod server_form;
 mod settings;
 mod ssh;
-mod ssh_form;
 mod ssh_view;
 mod status;
 mod tabs;
+mod update;
 mod win;
 mod wsl;
 
@@ -287,6 +290,7 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
         WM_TIMER if wp == TIMER_POLL => {
             poll();
             retry_hotkeys();
+            update::tick();
             return 0;
         }
         WM_ACTIVATE => {
@@ -296,6 +300,9 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
                 set_hotkeys(true);
                 if list_page::showing(list_page::Page::Ssh) {
                     ssh_view::reload(); // the config may have been edited
+                }
+                if list_page::showing(list_page::Page::Rdp) {
+                    rdp_view::reload();
                 }
                 focus_active();
                 redraw_active();
@@ -484,6 +491,10 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
             github_view::done();
             return 0;
         }
+        update::WM_UPDATE_DONE => {
+            update::done();
+            return 0;
+        }
         WM_MOUSEWHEEL => {
             let (x, y) = mouse_xy(lp); // on the screen, unlike the button messages
             let mut pt = POINT { x, y };
@@ -522,6 +533,7 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
             }
             let pids: Vec<u32> = a.tabs.iter().flat_map(|t| &t.panes).map(|p| p.child.id()).collect();
             if !closing::confirm(&pids) {
+                update::stay();
                 focus_active();
                 return 0;
             }
@@ -578,6 +590,7 @@ fn main() {
             repos: Default::default(),
             github: Default::default(),
             hosts: Vec::new(),
+            desktops: Vec::new(),
             cmds: Vec::new(),
             cmds_mtime: None,
             cmds_open: true,
@@ -587,6 +600,8 @@ fn main() {
             tabs_multi: false,
             tabs_scroll: 0,
             tabs_seen: (0, 0, 0),
+            update_check: true,
+            update: Default::default(),
             status_bar: true,
             stats: Stats::default(),
             term_font: String::new(),
@@ -623,6 +638,7 @@ fn main() {
         app().recent = load_recent();
         repos_view::load();
         app().hosts = ssh::load(&ssh_view::ssh_dir());
+        app().desktops = rdp::load(&rdp_view::list_file());
         load_settings();
 
         let hinst = GetModuleHandleW(null());
@@ -664,6 +680,7 @@ fn main() {
         SetWindowPos(hwnd, null_mut(), 0, 0, 0, 0, SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER);
         DragAcceptFiles(hwnd, 1);
 
+        update::clean_up();
         update_fonts();
         new_home_tab();
         ShowWindow(hwnd, SW_SHOW);
@@ -671,11 +688,12 @@ fn main() {
 
         let mut msg: MSG = zeroed();
         while GetMessageW(&mut msg, null_mut(), 0, 0) > 0 {
-            if ssh_form::handles(&msg) {
+            if server_form::handles(&msg) {
                 continue;
             }
             TranslateMessage(&msg);
             DispatchMessageW(&msg);
         }
+        update::finish();
     }
 }

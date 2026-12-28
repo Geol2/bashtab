@@ -43,6 +43,7 @@ pub(crate) fn load_settings() {
             "utf8_console" => a.utf8_console = v.trim() == "1",
             "tab_rows" => a.tabs_multi = v.trim() == "1",
             "status_bar" => a.status_bar = v.trim() != "0",
+            "update_check" => a.update_check = v.trim() != "0",
             "font_size" => {
                 if let Ok(n) = v.trim().parse::<i32>() {
                     a.term_size = n.clamp(MIN_FONT_SIZE, MAX_FONT_SIZE);
@@ -56,8 +57,9 @@ pub(crate) fn load_settings() {
 pub(crate) fn save_settings() {
     let a = app();
     let text = format!(
-        "font={}\nfont_size={}\ncommands_panel={}\nutf8_console={}\nstatus_bar={}\ntab_rows={}\n",
-        a.term_font, a.term_size, a.cmds_open as i32, a.utf8_console as i32, a.status_bar as i32, a.tabs_multi as i32
+        "font={}\nfont_size={}\ncommands_panel={}\nutf8_console={}\nstatus_bar={}\ntab_rows={}\nupdate_check={}\n",
+        a.term_font, a.term_size, a.cmds_open as i32, a.utf8_console as i32, a.status_bar as i32, a.tabs_multi as i32,
+        a.update_check as i32
     );
     let _ = std::fs::write(settings_file(), text);
 }

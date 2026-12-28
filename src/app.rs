@@ -9,10 +9,12 @@ use windows_sys::Win32::Graphics::Gdi::*;
 use crate::convert_ui::*;
 use crate::drag::*;
 use crate::github_view;
+use crate::rdp::Desktop;
 use crate::repos_view;
 use crate::ssh::Host;
 use crate::status::*;
 use crate::tabs::*;
+use crate::update;
 
 #[derive(Clone, PartialEq)]
 pub(crate) enum Profile {
@@ -65,6 +67,7 @@ pub(crate) enum HomeItem {
     AddFav,
     Recent(usize),
     Version, // release notes of this version
+    Update,  // install the newer version, or restart into it
     FontPick,
     FontSmaller,
     FontBigger,
@@ -84,6 +87,10 @@ pub(crate) enum HomeItem {
     SshAdd,
     SshEdit,
     Ssh(usize), // index into App::hosts
+    RdpOpen,
+    RdpAdd,
+    RdpEdit,
+    Rdp(usize), // index into App::desktops
 }
 
 pub(crate) struct Fonts {
@@ -107,6 +114,7 @@ pub(crate) struct App {
     pub(crate) repos: repos_view::Repos,
     pub(crate) github: github_view::GitHub,
     pub(crate) hosts: Vec<Host>, // servers in ~/.ssh/config
+    pub(crate) desktops: Vec<Desktop>, // PCs for Remote Desktop
     pub(crate) cmds: Vec<(String, String)>, // (name, command) from commands.txt
     pub(crate) cmds_mtime: Option<std::time::SystemTime>,
     pub(crate) cmds_open: bool, // panel shown beside terminal tabs
@@ -119,6 +127,8 @@ pub(crate) struct App {
     pub(crate) tabs_multi: bool, // too many tabs wrap into rows instead of scrolling
     pub(crate) tabs_scroll: i32, // may be past the end; read it with tabs_scroll()
     pub(crate) tabs_seen: (usize, usize, i32), // active tab, tab count and width layout() last scrolled for
+    pub(crate) update_check: bool, // look for new versions; off only by hand in settings.ini
+    pub(crate) update: update::Update,
     pub(crate) status_bar: bool, // thin bar at the bottom with CPU, memory, disk, clock
     pub(crate) stats: Stats,
     pub(crate) term_font: String, // passed to mintty as Font=; empty = mintty's own setting

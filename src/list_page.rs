@@ -13,6 +13,7 @@ pub(crate) enum Page {
     Repos,
     GitHub,
     Ssh,
+    Rdp,
 }
 
 /// Turn the active home tab into `page`, or back into the home page.

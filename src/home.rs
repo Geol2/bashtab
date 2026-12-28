@@ -10,11 +10,13 @@ use crate::github_view;
 use crate::layout::*;
 use crate::list_page;
 use crate::paint::*;
+use crate::rdp_view;
 use crate::repos_view;
 use crate::settings::*;
-use crate::ssh_form;
+use crate::server_form::{self, Kind};
 use crate::ssh_view;
 use crate::tabs::*;
+use crate::update;
 use crate::win::*;
 
 const VERSION: &str = concat!("v", env!("CARGO_PKG_VERSION"));
@@ -37,6 +39,7 @@ pub(crate) fn home_click(i: usize) {
             }
         }
         HomeItem::Version => open_url(&format!("https://github.com/Geol2/bashtab/releases/tag/{VERSION}")),
+        HomeItem::Update => update::click(),
         HomeItem::FontPick => font_menu(),
         HomeItem::FontSmaller => change_font_size(-1),
         HomeItem::FontBigger => change_font_size(1),
@@ -44,9 +47,13 @@ pub(crate) fn home_click(i: usize) {
         HomeItem::ReposOpen => repos_view::open(),
         HomeItem::ListClose => list_page::show(None),
         HomeItem::SshOpen => ssh_view::open(),
-        HomeItem::SshAdd => ssh_form::show(),
+        HomeItem::SshAdd => server_form::show(Kind::Ssh),
         HomeItem::SshEdit => ssh_view::edit_config(),
         HomeItem::Ssh(i) => ssh_view::connect(slot, i),
+        HomeItem::RdpOpen => rdp_view::open(),
+        HomeItem::RdpAdd => server_form::show(Kind::Rdp),
+        HomeItem::RdpEdit => rdp_view::edit_list(),
+        HomeItem::Rdp(i) => rdp_view::connect(i),
         HomeItem::ReposScan => repos_view::scan(),
         HomeItem::GitHubOpen => github_view::open(),
         HomeItem::GitHubReload => github_view::reload(),
@@ -110,6 +117,15 @@ unsafe fn paint_page(dc: HDC, body: &RECT, scroll: i32) -> i32 {
     }
     text(dc, a.fonts.ui, VERSION, &r, if hovered { C_TEXT } else { C_DIM }, DT_CENTER | ONE_LINE);
     a.home_items.push((r, HomeItem::Version));
+    if let Some((label, ready)) = update::button() {
+        let b = RECT { left: r.left - scale(204), right: r.left - scale(8), ..r };
+        let hovered = ready && a.hover == Hit::Home(a.home_items.len());
+        round_rect(dc, &b, scale(8), if hovered { C_CARD_HOVER } else { C_CARD }, Some(if ready { C_ACCENT } else { C_CARD_EDGE }));
+        text(dc, a.fonts.ui, &label, &b, if ready { C_TEXT } else { C_DIM }, DT_CENTER | ONE_LINE);
+        if ready {
+            a.home_items.push((b, HomeItem::Update));
+        }
+    }
     y += scale(40);
     let sub = "새 탭에서 열 셸이나 폴더를 고르세요.";
     text(dc, a.fonts.ui, sub, &RECT { left: x0, top: y, right: x1, bottom: y + scale(22) }, C_DIM, DT_LEFT | ONE_LINE);
@@ -151,6 +167,7 @@ unsafe fn paint_page(dc: HDC, body: &RECT, scroll: i32) -> i32 {
     };
     let tools = [
         ("\u{E968}", "SSH 접속", ssh_view::card_text(), HomeItem::SshOpen),
+        ("\u{E8AF}", "원격 데스크톱", rdp_view::card_text(), HomeItem::RdpOpen),
         ("\u{E8B7}", "Git 저장소", repos_view::card_text(), HomeItem::ReposOpen),
         ("\u{EA90}", Tool::Pdf.title(), converting(Tool::Pdf, "JPG·PNG·WebP·HEIC 등을 PDF로"), HomeItem::Convert(Tool::Pdf)),
         ("\u{E8C8}", Tool::Tiff.title(), converting(Tool::Tiff, "여러 장을 TIFF 한 파일로"), HomeItem::Convert(Tool::Tiff)),
