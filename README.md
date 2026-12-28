@@ -17,7 +17,7 @@ exe 하나(약 950KB)에 런타임도 필요 없습니다.
 - **홈 화면**: 처음 켜거나 `+`를 누르면 열리는 새 탭 화면
   - 오른쪽 위에 지금 켜져 있는 bashtab의 버전이 나오고, 누르면 그 버전의 변경 내용(GitHub 릴리스)이 열림. 파일 속성 → 자세히에서도 볼 수 있음
   - **업데이트**: 새 버전이 나오면 버전 왼쪽에 "v0.0.0로 업데이트" 버튼이 생김. 누르면 새 exe를 받아 SHA-256을 확인하고 바꿔 둠. "다시 시작해서 적용"을 누르거나 다음에 켜면 새 버전이 됨
-    - 켤 때와 6시간마다 이 저장소의 [`bucket/bashtab.json`](bucket/bashtab.json)을 읽어서 확인. 끄려면 `settings.ini`에 `update_check=0`
+    - 켤 때, 켜 둔 동안 10분마다, 다른 창에 있다가 bashtab으로 돌아올 때 이 저장소의 [`bucket/bashtab.json`](bucket/bashtab.json)을 읽어서 확인. 끄려면 `settings.ini`에 `update_check=0`
     - Scoop으로 설치했으면 bashtab을 닫고 `scoop update bashtab`을 실행한 뒤 다시 엶
     - 쓰기 권한이 없는 폴더(`C:\Program Files` 등)에 두었으면 바꾸지 못하고 다운로드 페이지를 안내함
   - 카드를 셸 / 접속(SSH, 원격 데스크톱) / Git(Git 저장소, GitHub 저장소) / 이미지(PDF, TIFF, JPG)로 나눠 보여 줌
@@ -136,7 +136,7 @@ cargo build --release   # target/release/bashtab.exe
 `v*` 태그를 push하면 GitHub Actions가 exe를 빌드해 Release에 올리고, Scoop manifest(`bucket/bashtab.json`)의 버전과 해시를 갱신합니다.
 
 ```bash
-git tag v0.10.2 && git push origin v0.10.2
+git tag v0.10.3 && git push origin v0.10.3
 ```
 
 `BASHTAB_LOG=1` 환경 변수를 주고 실행하면 `%LOCALAPPDATA%\bashtab\debug.log`에 디버그 로그를 남깁니다.

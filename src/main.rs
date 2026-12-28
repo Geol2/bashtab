@@ -298,6 +298,7 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
             InvalidateRect(hwnd, null(), 0);
             if a.focused {
                 set_hotkeys(true);
+                update::returned();
                 if list_page::showing(list_page::Page::Ssh) {
                     ssh_view::reload(); // the config may have been edited
                 }

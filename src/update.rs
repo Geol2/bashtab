@@ -26,9 +26,10 @@ use crate::win::*;
 const REPO: &str = "https://github.com/Geol2/bashtab";
 const MANIFEST_HOST: &str = "raw.githubusercontent.com";
 const MANIFEST_PATH: &str = "/Geol2/bashtab/main/bucket/bashtab.json";
-/// Look again this long after an answer, or after a failure (no network yet).
-const EVERY: Duration = Duration::from_secs(6 * 3600);
-const RETRY: Duration = Duration::from_secs(600);
+/// Look again this often, and when the user comes back to the window unless
+/// that was just done. GitHub serves the file from a cache for 5 minutes.
+const EVERY: Duration = Duration::from_secs(600);
+const ON_RETURN: Duration = Duration::from_secs(60);
 /// The exe is about 1 MB; anything near this is not it.
 const MAX_BYTES: usize = 50 << 20;
 
@@ -65,7 +66,7 @@ enum After {
 pub(crate) struct Update {
     state: State,
     checking: bool,
-    next_check: Option<Instant>,
+    checked: Option<Instant>, // when the last check began
     after: Option<After>,
 }
 
@@ -79,16 +80,25 @@ pub(crate) fn tick() {
     let a = app();
     let u = &mut a.update;
     let busy = u.checking || matches!(u.state, State::Installing(_) | State::Installed(_));
-    if !a.update_check || busy || u.next_check.is_some_and(|t| Instant::now() < t) {
+    if !a.update_check || busy || u.checked.is_some_and(|t| t.elapsed() < EVERY) {
         return;
     }
     u.checking = true;
+    u.checked = Some(Instant::now());
     let main = a.main as usize;
     std::thread::spawn(move || {
         let found = download(MANIFEST_HOST, MANIFEST_PATH)
             .and_then(|b| parse(&String::from_utf8_lossy(&b)).ok_or_else(|| "unexpected manifest".into()));
         post(main, Mail::Checked(found));
     });
+}
+
+/// The window became active: tick() looks again if the last time is a while ago.
+pub(crate) fn returned() {
+    let u = &mut app().update;
+    if u.checked.is_some_and(|t| t.elapsed() >= ON_RETURN) {
+        u.checked = None;
+    }
 }
 
 pub(crate) fn done() {
@@ -99,15 +109,14 @@ pub(crate) fn done() {
         match m {
             Mail::Checked(found) => {
                 u.checking = false;
-                u.next_check = Some(Instant::now() + if found.is_ok() { EVERY } else { RETRY });
+                dlog(&format!("update check: {found:?}"));
                 match found {
                     // the button may have been clicked during the check
                     Ok(r) if matches!(u.state, State::UpToDate | State::Available(_)) => {
                         let newer = is_newer(&r.version, env!("CARGO_PKG_VERSION"));
                         u.state = if newer { State::Available(r) } else { State::UpToDate };
                     }
-                    Ok(_) => {}
-                    Err(e) => dlog(&format!("update check: {e}")),
+                    _ => {}
                 }
             }
             Mail::Installed(result) => {
