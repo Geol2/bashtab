@@ -96,14 +96,33 @@ fn walk(dir: &Path, depth: usize, home: &Path, found: &mut Vec<Repo>) {
     }
 }
 
-/// The repository checked out in `dir`, if there is one.
-fn read_repo(dir: &Path) -> Option<Repo> {
+/// Is `path` on a drive of this PC, not a network or USB drive?
+pub fn on_fixed_drive(path: &str) -> bool {
+    let b = path.as_bytes();
+    let root = [b.first().copied().unwrap_or(0) as u16, b':' as u16, b'\\' as u16, 0];
+    b.len() > 1 && b[0].is_ascii_alphabetic() && b[1] == b':' && unsafe { GetDriveTypeW(root.as_ptr()) } == DRIVE_FIXED
+}
+
+/// The branch of the repository that `dir` is in, if it is in one.
+pub fn branch_at(dir: &Path) -> Option<String> {
+    let git = dir.ancestors().find_map(git_dir)?;
+    let branch = one_line(&branch_of(&small_file(&git.join("HEAD"))?));
+    (!branch.is_empty()).then_some(branch)
+}
+
+/// Where the data of the repository checked out in `dir` is.
+fn git_dir(dir: &Path) -> Option<PathBuf> {
     let dot = dir.join(".git");
     let meta = fs::metadata(&dot).ok()?;
     // a linked worktree or submodule has a file that says where the data is
     let git = if meta.is_dir() { dot } else { dir.join(small_file(&dot)?.trim().strip_prefix("gitdir:")?.trim()) };
-    let head = git.join("HEAD");
-    fs::metadata(&head).ok()?; // a leftover, empty .git is not a repository
+    fs::metadata(git.join("HEAD")).ok()?; // a leftover, empty .git is not a repository
+    Some(git)
+}
+
+/// The repository checked out in `dir`, if there is one.
+fn read_repo(dir: &Path) -> Option<Repo> {
+    let git = git_dir(dir)?;
     let common = small_file(&git.join("commondir")).map_or(git.clone(), |c| git.join(c.trim()));
     let url = small_file(&common.join("config")).and_then(|c| remote_url(&c));
     let owner = url.as_deref().map(owner_of).unwrap_or_default();
@@ -111,7 +130,7 @@ fn read_repo(dir: &Path) -> Option<Repo> {
         path: dir.to_string_lossy().into_owned(),
         owner: one_line(&owner),
         github: url.as_deref().and_then(github_name).unwrap_or_default(),
-        branch: one_line(&small_file(&head).map(|h| branch_of(&h)).unwrap_or_default()),
+        branch: one_line(&small_file(&git.join("HEAD")).map(|h| branch_of(&h)).unwrap_or_default()),
     })
 }
 
@@ -287,6 +306,22 @@ mod tests {
             v.iter().map(|r| Path::new(&r.path).strip_prefix(root).unwrap().to_string_lossy().replace('\\', "/")).collect();
         p.sort();
         p
+    }
+
+    #[test]
+    fn tells_the_branch_of_a_folder_inside() {
+        let d = scratch("branch");
+        repo(&d.join("app"), "git@github.com:Geol2/app.git");
+        put(d.join("app/src/deep/x.txt"), "");
+        put(d.join("linked/.git"), "gitdir: ../app/.git/worktrees/linked\n");
+        put(d.join("app/.git/worktrees/linked/HEAD"), "ref: refs/heads/feature/login\n");
+        assert_eq!(branch_at(&d.join("app")).as_deref(), Some("main"));
+        assert_eq!(branch_at(&d.join("app/src/deep")).as_deref(), Some("main"));
+        assert_eq!(branch_at(&d.join("linked")).as_deref(), Some("feature/login"));
+        put(d.join("app/.git/HEAD"), "0123456789abcdef\n");
+        assert_eq!(branch_at(&d.join("app")).as_deref(), Some("0123456"), "no branch, a commit");
+        assert!(!on_fixed_drive(r"\\server\share\app") && !on_fixed_drive(""));
+        fs::remove_dir_all(&d).unwrap();
     }
 
     #[test]

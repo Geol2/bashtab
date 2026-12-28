@@ -1,12 +1,15 @@
 //! Pages that take over the home tab to show a long list: a header that
 //! stays put, and cards that scroll under it.
+//! The menu beside the page (nav.rs) stays.
 
 use windows_sys::Win32::Foundation::*;
 use windows_sys::Win32::Graphics::Gdi::*;
 
 use crate::app::*;
 use crate::layout::*;
+use crate::nav::*;
 use crate::paint::*;
+use crate::smooth::*;
 
 #[derive(Clone, Copy, PartialEq)]
 pub(crate) enum Page {
@@ -14,6 +17,7 @@ pub(crate) enum Page {
     GitHub,
     Ssh,
     Rdp,
+    Images,
 }
 
 /// Turn the active home tab into `page`, or back into the home page.
@@ -42,7 +46,7 @@ pub(crate) fn wheel(delta: i32) -> bool {
     true
 }
 
-/// Where the list goes: `area` is as wide as the window, the cards are
+/// Where the list goes: `area` is as wide as the page, the cards are
 /// `width` wide from `left`.
 pub(crate) struct Frame {
     pub(crate) left: i32,
@@ -50,40 +54,39 @@ pub(crate) struct Frame {
     pub(crate) area: RECT,
 }
 
-/// Paint the background and header. `buttons` go in the top right corner,
-/// the last one outermost; one without an item is only a label.
-pub(crate) unsafe fn paint_frame(dc: HDC, body: &RECT, title: &str, hint: &str, buttons: &[(&str, Option<HomeItem>)]) -> Frame {
+/// Paint the header. `buttons` go in the top right corner, the last one
+/// outermost, or below the title in a narrow window; one without an item is
+/// only a label.
+pub(crate) unsafe fn paint_frame(dc: HDC, page: &RECT, title: &str, hint: &str, buttons: &[(&str, Option<HomeItem>)]) -> Frame {
     let a = app();
-    a.home_items.clear();
-    fill(dc, body, C_ACTIVE);
-    let width = (body.right - body.left - scale(64)).min(scale(760));
-    let left = (body.left + body.right - width) / 2;
+    let (left, width) = content(page);
     let right = left + width;
-    let mut y = body.top + scale(24);
-    let button = |r: RECT, label: &str, item: Option<HomeItem>| {
-        let a = app();
-        let Some(item) = item else {
-            text(dc, a.fonts.ui, label, &r, C_DIM, DT_CENTER | ONE_LINE);
-            return;
-        };
-        if a.hover == Hit::Home(a.home_items.len()) {
-            round_rect(dc, &r, scale(8), C_HOVER, None);
+    let mut y = page.top + scale(30);
+    text(dc, a.fonts.title, title, &RECT { left, top: y, right, bottom: y + scale(40) }, C_TEXT, DT_LEFT | DT_END_ELLIPSIS | ONE_LINE);
+    if !buttons.is_empty() {
+        let (n, gap) = (buttons.len() as i32, scale(8));
+        let w = scale(104).min((width - (n - 1) * gap) / n);
+        let all = n * (w + gap) - gap;
+        let beside = text_w(dc, a.fonts.title, title) + scale(16) + all <= width;
+        if !beside {
+            y += scale(44);
         }
-        text(dc, a.fonts.ui, label, &r, C_TEXT, DT_CENTER | ONE_LINE);
-        a.home_items.push((r, item));
-    };
-    button(RECT { left, top: y, right: left + scale(64), bottom: y + scale(28) }, "‹ 홈", Some(HomeItem::ListClose));
-    let mut x = right;
-    for (label, item) in buttons.iter().rev() {
-        button(RECT { left: x - scale(104), top: y, right: x, bottom: y + scale(28) }, label, item.clone());
-        x -= scale(108);
+        let mut x = if beside { right - all } else { left };
+        for (label, item) in buttons {
+            let r = RECT { left: x, top: y + scale(4), right: x + w, bottom: y + scale(36) };
+            if let Some(item) = item {
+                let hovered = a.hover == Hit::Home(a.home_items.len());
+                panel(dc, &r, scale(9), if hovered { C_TILE_HOVER } else { C_TILE });
+                a.home_items.push((r, item.clone()));
+            }
+            text(dc, a.fonts.ui, label, &r, if item.is_some() { C_TEXT } else { C_SOFT }, DT_CENTER | DT_END_ELLIPSIS | ONE_LINE);
+            x += w + gap;
+        }
     }
-    y += scale(34);
-    text(dc, a.fonts.title, title, &RECT { left, top: y, right, bottom: y + scale(40) }, C_TEXT, DT_LEFT | ONE_LINE);
     y += scale(42);
-    text(dc, a.fonts.small, hint, &RECT { left, top: y, right, bottom: y + scale(20) }, C_FAINT, DT_LEFT | DT_END_ELLIPSIS | ONE_LINE);
-    y += scale(28);
-    Frame { left, width, area: RECT { top: y, ..*body } }
+    text(dc, a.fonts.ui, hint, &RECT { left, top: y, right, bottom: y + scale(20) }, C_SOFT, DT_LEFT | DT_END_ELLIPSIS | ONE_LINE);
+    y += scale(34);
+    Frame { left, width, area: RECT { top: y, ..*page } }
 }
 
 /// Height of one row of cards, with the gap below it.
@@ -100,7 +103,7 @@ impl Frame {
     /// A message in place of an empty list.
     pub(crate) unsafe fn paint_empty(&self, dc: HDC, msg: &str) {
         let r = RECT { bottom: self.area.top + scale(80), ..self.area };
-        text(dc, app().fonts.ui, msg, &r, C_DIM, DT_CENTER | ONE_LINE);
+        text(dc, app().fonts.ui, msg, &r, C_SOFT, DT_CENTER | ONE_LINE);
     }
 
     /// Clip to the list area, call `draw` with the y the list (`total` high)
@@ -142,11 +145,11 @@ impl Frame {
             return;
         }
         let hovered = a.hover == Hit::Home(a.home_items.len());
-        round_rect(dc, &r, scale(10), if hovered { C_CARD_HOVER } else { C_CARD }, Some(C_CARD_EDGE));
+        panel(dc, &r, scale(9), if hovered { C_TILE_HOVER } else { C_TILE });
         if let Some(on) = tick {
             let (left, top) = (r.left + scale(14), r.top + scale(8));
             let b = RECT { left, top, right: left + scale(14), bottom: top + scale(14) };
-            round_rect(dc, &b, scale(3), if on { C_ACCENT } else { C_CARD }, Some(if on { C_ACCENT } else { C_DIM }));
+            round_rect(dc, &b, scale(3), if on { C_ACCENT } else { C_TILE }, Some(if on { C_ACCENT } else { C_DIM }));
             if on {
                 text(dc, a.fonts.icons, "\u{E73E}", &b, C_TEXT, DT_CENTER | ONE_LINE);
             }
@@ -155,9 +158,9 @@ impl Frame {
         let split = if note.is_empty() { line1.right } else { line1.right - scale(110) };
         let name_left = line1.left + if tick.is_some() { scale(22) } else { 0 };
         text(dc, a.fonts.bold, name, &RECT { left: name_left, right: split - scale(8), ..line1 }, C_TEXT, DT_LEFT | DT_END_ELLIPSIS | ONE_LINE);
-        text(dc, a.fonts.mono, note, &RECT { left: split, ..line1 }, C_DIM, DT_RIGHT | DT_END_ELLIPSIS | ONE_LINE);
+        text(dc, a.fonts.mono, note, &RECT { left: split, ..line1 }, C_SOFT, DT_RIGHT | DT_END_ELLIPSIS | ONE_LINE);
         let line2 = RECT { top: r.top + scale(24), bottom: r.bottom - scale(4), ..line1 };
-        text(dc, a.fonts.small, line, &line2, C_FAINT, DT_LEFT | DT_PATH_ELLIPSIS | ONE_LINE);
+        text(dc, a.fonts.small, line, &line2, C_SOFT, DT_LEFT | DT_PATH_ELLIPSIS | ONE_LINE);
         a.home_items.push((seen, item));
     }
 }

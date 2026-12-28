@@ -35,14 +35,6 @@ pub(crate) fn open() {
     show(Some(Page::Rdp));
 }
 
-/// Second line of the card on the home page.
-pub(crate) fn card_text() -> String {
-    match app().desktops.len() {
-        0 => "다른 PC를 등록해 두고 바로 접속".into(),
-        n => format!("등록한 PC {n}대에 바로 접속"),
-    }
-}
-
 pub(crate) fn connect(i: usize) {
     let Some(d) = app().desktops.get(i) else { return };
     let root = std::env::var("SystemRoot").unwrap_or_else(|_| r"C:\Windows".into());

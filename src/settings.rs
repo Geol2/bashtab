@@ -153,14 +153,30 @@ fn options() -> &'static mut Options {
     unsafe { &mut OPTIONS }
 }
 
-const OPT_W: i32 = 480;
+const OPT_W: i32 = 780;
+const OPT_LEFT: i32 = 480; // the options themselves; the shortcuts are beside them
 const OPT_H: i32 = 640;
 
+const SHORTCUTS: [(&str, &str); 11] = [
+    ("Ctrl+Shift+T", "새 Git Bash 탭"),
+    ("Ctrl+Shift+L", "새 WSL 탭"),
+    ("Ctrl+Shift+D", "창 하나 추가"),
+    ("Ctrl+Shift+W", "탭 닫기"),
+    ("Ctrl+Tab", "다음 탭"),
+    ("Ctrl+Shift+Tab", "이전 탭"),
+    ("Alt+1~9", "N번째 탭"),
+    ("Ctrl+Shift+C", "복사"),
+    ("Ctrl+Shift+V", "붙여넣기"),
+    ("+", "새 탭"),
+    ("▾", "셸 고르기"),
+];
+
 /// Clickable parts of the options window, in client coordinates.
-fn option_rects(w: i32, h: i32) -> Vec<(RECT, Opt)> {
+fn option_rects(full_w: i32, h: i32) -> Vec<(RECT, Opt)> {
     let pad = scale(24);
+    let w = scale(OPT_LEFT);
     let row = |top: i32| RECT { left: pad, top, right: w - pad, bottom: top + scale(52) };
-    let close = RECT { left: w - pad - scale(88), top: h - pad - scale(34), right: w - pad, bottom: h - pad };
+    let close = RECT { left: full_w - pad - scale(88), top: h - pad - scale(34), right: full_w - pad, bottom: h - pad };
     let card = font_card(w);
     let cy = (card.top + card.bottom) / 2;
     let btn = |right: i32, bw: i32| RECT { left: right - bw, top: cy - scale(15), right, bottom: cy + scale(15) };
@@ -255,7 +271,8 @@ unsafe fn paint_options(hwnd: HWND) {
     fill(mem, &rc, C_ACTIVE);
 
     let pad = scale(24);
-    let line = |top: i32, h: i32| RECT { left: pad, top, right: rc.right - pad, bottom: top + h };
+    let left_w = scale(OPT_LEFT);
+    let line = |top: i32, h: i32| RECT { left: pad, top, right: left_w - pad, bottom: top + h };
     text(mem, a.fonts.bold, "Windows 프로그램 출력 인코딩 (Git Bash)", &line(pad, scale(24)), C_TEXT, ONE_LINE);
     let lines = [
         "java·Tomcat 같은 Windows 프로그램의 한글이 硫붾돱처럼 깨지면 UTF-8로.",
@@ -267,7 +284,7 @@ unsafe fn paint_options(hwnd: HWND) {
 
     // terminal font: name and size, a preview in it, size -/+ and a picker
     text(mem, a.fonts.bold, "터미널 글꼴 (새 탭부터 적용)", &line(scale(246), scale(24)), C_TEXT, ONE_LINE);
-    let card = font_card(rc.right);
+    let card = font_card(left_w);
     round_rect(mem, &card, scale(10), C_CARD, Some(C_CARD_EDGE));
     let btns_left = option_rects(rc.right, rc.bottom).iter().find(|(_, o)| *o == Opt::FontSmaller).map_or(card.right, |(r, _)| r.left);
     let cy = (card.top + card.bottom) / 2;
@@ -288,6 +305,15 @@ unsafe fn paint_options(hwnd: HWND) {
 
     text(mem, a.fonts.bold, "탭이 많을 때", &line(scale(372), scale(24)), C_TEXT, ONE_LINE);
     text(mem, a.fonts.bold, "상태 바", &line(scale(472), scale(24)), C_TEXT, ONE_LINE);
+
+    let x = left_w + scale(8);
+    let keys = |top: i32, h: i32| RECT { left: x, top, right: rc.right - pad, bottom: top + h };
+    text(mem, a.fonts.bold, "단축키", &keys(pad, scale(24)), C_TEXT, ONE_LINE);
+    for (k, (key, what)) in SHORTCUTS.iter().enumerate() {
+        let r = keys(pad + scale(34 + 28 * k as i32), scale(24));
+        text(mem, a.fonts.mono, key, &r, C_TEXT, ONE_LINE);
+        text(mem, a.fonts.ui, what, &RECT { left: r.left + scale(136), ..r }, C_DIM, ONE_LINE | DT_END_ELLIPSIS);
+    }
 
     for (r, opt) in option_rects(rc.right, rc.bottom) {
         let hovered = o.hover == opt;

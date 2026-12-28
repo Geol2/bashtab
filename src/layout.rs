@@ -35,12 +35,12 @@ pub(crate) fn frame_thickness() -> i32 {
 
 /// Height of the title bar row: the first row of tabs and the buttons.
 fn title_h() -> i32 {
-    scale(40)
+    scale(48)
 }
 
-/// Each further row of tabs.
+/// From one row of tabs to the next.
 fn row_h() -> i32 {
-    scale(34)
+    scale(38)
 }
 
 /// The tab bar, with all its rows.
@@ -48,9 +48,14 @@ pub(crate) fn bar_h() -> i32 {
     title_h() + (strip().rows - 1) * row_h()
 }
 
-/// Gap above the tabs; it stays draggable like a title bar.
+/// Gap above the tabs, and below the last row; it stays draggable like a
+/// title bar.
 fn tab_top() -> i32 {
-    if is_maximized() { scale(4) } else { scale(8) }
+    scale(7)
+}
+
+fn tab_h() -> i32 {
+    title_h() - 2 * tab_top()
 }
 
 fn caption_w() -> i32 {
@@ -175,7 +180,7 @@ pub(crate) fn strip() -> Strip {
         avail: tabs_avail(),
         min: scale(120),
         narrow: scale(72),
-        max: scale(220),
+        max: scale(194),
         arrow: arrow_w(),
         max_rows: (client_rect().bottom / 3 / row_h()).max(1),
     };
@@ -227,9 +232,14 @@ pub(crate) fn tab_arrows() -> Option<[(RECT, Hit, bool); 2]> {
 pub(crate) fn tab_rect(i: usize) -> RECT {
     let s = strip();
     let (x, row) = s.place(i, tabs_scroll(&s));
-    let bottom = title_h() + row * row_h();
-    let top = if row == 0 { tab_top() } else { bottom - scale(32) };
-    RECT { left: x, top, right: x + s.w, bottom }
+    let top = tab_top() + row * row_h();
+    RECT { left: x, top, right: x + s.w, bottom: top + tab_h() }
+}
+
+/// The part of a tab that is painted: tabs touch, so that there is no gap to
+/// miss them in, but don't look like it.
+pub(crate) fn pill_rect(r: &RECT) -> RECT {
+    RECT { right: r.right - scale(4), ..*r }
 }
 
 /// Where tab `i` belongs when dragged so that its center is at (x, y).
@@ -237,16 +247,16 @@ pub(crate) fn tab_rect(i: usize) -> RECT {
 pub(crate) fn drag_slot(i: usize, x: i32, y: i32) -> usize {
     let a = app();
     let s = strip();
-    let row = (y - title_h()).div_euclid(row_h()) + 1;
+    let row = (y - tab_top() / 2).div_euclid(row_h());
     let pinned = pinned_tabs();
     let (from, to) = if a.tabs[i].pinned { (0, pinned) } else { (pinned, a.tabs.len()) };
     s.slot(i, x, row, tabs_scroll(&s)).clamp(from, to.max(from + 1) - 1)
 }
 
 pub(crate) fn close_rect(r: &RECT) -> RECT {
-    let s = scale(20);
+    let s = scale(22);
     let cy = (r.top + r.bottom) / 2;
-    let right = r.right - scale(8);
+    let right = pill_rect(r).right - scale(6);
     RECT { left: right - s, top: cy - s / 2, right, bottom: cy + s / 2 }
 }
 
@@ -265,8 +275,8 @@ pub(crate) fn plus_rect() -> RECT {
 
 /// Top and bottom of the buttons in the title bar row.
 fn button_row() -> RECT {
-    let cy = (tab_top() + title_h()) / 2;
-    RECT { left: 0, top: cy - scale(14), right: 0, bottom: cy + scale(14) }
+    let cy = title_h() / 2;
+    RECT { left: 0, top: cy - scale(16), right: 0, bottom: cy + scale(16) }
 }
 
 pub(crate) fn menu_rect() -> RECT {
