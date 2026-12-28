@@ -20,6 +20,7 @@ exe 하나(약 950KB)에 런타임도 필요 없습니다.
     - 켤 때와 6시간마다 이 저장소의 [`bucket/bashtab.json`](bucket/bashtab.json)을 읽어서 확인. 끄려면 `settings.ini`에 `update_check=0`
     - Scoop으로 설치했으면 bashtab을 닫고 `scoop update bashtab`을 실행한 뒤 다시 엶
     - 쓰기 권한이 없는 폴더(`C:\Program Files` 등)에 두었으면 바꾸지 못하고 다운로드 페이지를 안내함
+  - 카드를 셸 / 접속(SSH, 원격 데스크톱) / Git(Git 저장소, GitHub 저장소) / 이미지(PDF, TIFF, JPG)로 나눠 보여 줌
   - 셸 카드(Git Bash / WSL 배포판)를 눌러 그 탭에서 바로 시작
   - 즐겨찾는 폴더: 폴더를 끌어다 놓거나 "+ 폴더 추가"로 등록, 클릭하면 그 폴더에서 Git Bash, 우클릭하면 WSL로 열기 / 제거
   - **글꼴**: 설치된 고정폭 글꼴과 크기를 골라 터미널 글꼴로 사용 (기본 Consolas 11pt, 새 탭부터 적용)
@@ -29,7 +30,7 @@ exe 하나(약 950KB)에 런타임도 필요 없습니다.
     - 클릭하면 그 폴더에서 Git Bash, 우클릭하면 WSL로 열기 / 열린 탭에서 이동 / 즐겨찾기에 추가
     - 결과를 저장해 두고 바로 보여 주며, 목록을 열 때(5분에 한 번) 뒤에서 다시 찾음. "다시 찾기"로 바로 새로 고칠 수도 있음
     - `node_modules`, `AppData`, 숨김 폴더(`.cargo` 등) 안쪽과 저장소 안의 하위 저장소는 찾지 않음. 드라이브에서 8단계 깊이까지 찾음
-  - **GitHub 저장소**: "Git 저장소" 화면 오른쪽 위의 버튼. 내 GitHub 계정에서 볼 수 있는 저장소(내 것, 협업, 조직)를 소유자별로 보여 줌
+  - **GitHub 저장소**: 홈 화면의 카드나 "Git 저장소" 화면 오른쪽 위의 버튼. 내 GitHub 계정에서 볼 수 있는 저장소(내 것, 협업, 조직)를 소유자별로 보여 줌
     - 이 PC에 있는 것은 "이 PC에 있음"과 폴더가 표시되고 클릭하면 Git Bash로 열림. GitHub에서 이름을 바꾼 저장소도 알아봄
     - 없는 것은 클릭해서 고르고(또는 "모두 선택") "받기"를 누르면, 고른 폴더 안에 새 탭에서 차례로 `gh repo clone`. 같은 이름의 폴더가 이미 있으면 건드리지 않고 건너뜀
     - [GitHub CLI](https://cli.github.com)(`gh`)가 필요하고 그 로그인을 그대로 씀. 로그인하지 않았으면 "GitHub 로그인" 버튼이 나옴. bashtab은 토큰을 읽거나 저장하지 않음
@@ -134,7 +135,7 @@ cargo build --release   # target/release/bashtab.exe
 `v*` 태그를 push하면 GitHub Actions가 exe를 빌드해 Release에 올리고, Scoop manifest(`bucket/bashtab.json`)의 버전과 해시를 갱신합니다.
 
 ```bash
-git tag v0.10.0 && git push origin v0.10.0
+git tag v0.10.1 && git push origin v0.10.1
 ```
 
 `BASHTAB_LOG=1` 환경 변수를 주고 실행하면 `%LOCALAPPDATA%\bashtab\debug.log`에 디버그 로그를 남깁니다.

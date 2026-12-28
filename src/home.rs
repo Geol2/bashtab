@@ -138,11 +138,15 @@ unsafe fn paint_page(dc: HDC, body: &RECT, scroll: i32) -> i32 {
     profiles.extend(a.distros.iter().cloned().map(Profile::Wsl));
     let (cw, ch, gap) = (scale(236), scale(64), scale(12));
     let per_row = ((colw + gap) / (cw + gap)).max(1);
+    // card `i` of a section whose cards start at `y`, and the height of `n` cards
+    let card = |i: usize, y: i32| {
+        let (left, top) = (x0 + i as i32 % per_row * (cw + gap), y + i as i32 / per_row * (ch + gap));
+        RECT { left, top, right: left + cw, bottom: top + ch }
+    };
+    let rows_h = |n: usize| (n as i32 + per_row - 1) / per_row * (ch + gap);
     for (i, p) in profiles.iter().enumerate() {
-        let (col, row) = (i as i32 % per_row, i as i32 / per_row);
-        let left = x0 + col * (cw + gap);
-        let top = y + row * (ch + gap);
-        let r = RECT { left, top, right: left + cw, bottom: top + ch };
+        let r = card(i, y);
+        let (left, top) = (r.left, r.top);
         let hovered = a.hover == Hit::Home(a.home_items.len());
         round_rect(dc, &r, scale(12), if hovered { C_CARD_HOVER } else { C_CARD }, Some(C_CARD_EDGE));
         let cy1 = top + scale(22);
@@ -159,37 +163,48 @@ unsafe fn paint_page(dc: HDC, body: &RECT, scroll: i32) -> i32 {
         text(dc, a.fonts.mono, keys, &name, C_FAINT, DT_RIGHT | ONE_LINE);
         a.home_items.push((r, HomeItem::Profile(p.clone())));
     }
-    // the tools sit in the same grid, after the shells
+    y += rows_h(profiles.len()) + scale(14);
+
+    // the tools, a section for each kind
     let converting = |tool: Tool, desc: &str| match a.converting {
         Some(t) if t == tool && t == Tool::Jpg => "바꾸는 중…".to_string(),
         Some(t) if t == tool => "만드는 중…".to_string(),
         _ => desc.to_string(),
     };
     let tools = [
-        ("\u{E968}", "SSH 접속", ssh_view::card_text(), HomeItem::SshOpen),
-        ("\u{E8AF}", "원격 데스크톱", rdp_view::card_text(), HomeItem::RdpOpen),
-        ("\u{E8B7}", "Git 저장소", repos_view::card_text(), HomeItem::ReposOpen),
-        ("\u{EA90}", Tool::Pdf.title(), converting(Tool::Pdf, "JPG·PNG·WebP·HEIC 등을 PDF로"), HomeItem::Convert(Tool::Pdf)),
-        ("\u{E8C8}", Tool::Tiff.title(), converting(Tool::Tiff, "여러 장을 TIFF 한 파일로"), HomeItem::Convert(Tool::Tiff)),
-        ("\u{EB9F}", Tool::Jpg.title(), converting(Tool::Jpg, "이미지를 JPG로 (TIFF는 쪽마다)"), HomeItem::Convert(Tool::Jpg)),
+        ("접속", vec![
+            ("\u{E968}", "SSH 접속", ssh_view::card_text(), HomeItem::SshOpen),
+            ("\u{E8AF}", "원격 데스크톱", rdp_view::card_text(), HomeItem::RdpOpen),
+        ]),
+        ("Git", vec![
+            ("\u{E8B7}", "Git 저장소", repos_view::card_text(), HomeItem::ReposOpen),
+            ("\u{E896}", "GitHub 저장소", "내 계정의 저장소를 골라 받기".into(), HomeItem::GitHubOpen),
+        ]),
+        ("이미지", vec![
+            ("\u{EA90}", Tool::Pdf.title(), converting(Tool::Pdf, "JPG·PNG·WebP·HEIC 등을 PDF로"), HomeItem::Convert(Tool::Pdf)),
+            ("\u{E8C8}", Tool::Tiff.title(), converting(Tool::Tiff, "여러 장을 TIFF 한 파일로"), HomeItem::Convert(Tool::Tiff)),
+            ("\u{EB9F}", Tool::Jpg.title(), converting(Tool::Jpg, "이미지를 JPG로 (TIFF는 쪽마다)"), HomeItem::Convert(Tool::Jpg)),
+        ]),
     ];
-    let cards = (profiles.len() + tools.len()) as i32;
-    for (k, (glyph, title, desc, item)) in tools.into_iter().enumerate() {
-        let i = (profiles.len() + k) as i32;
-        let (left, top) = (x0 + i % per_row * (cw + gap), y + i / per_row * (ch + gap));
-        let r = RECT { left, top, right: left + cw, bottom: top + ch };
-        let hovered = app().hover == Hit::Home(app().home_items.len());
-        round_rect(dc, &r, scale(12), if hovered { C_CARD_HOVER } else { C_CARD }, Some(C_CARD_EDGE));
-        let icon = RECT { left: left + scale(6), top: top + scale(12), right: left + scale(26), bottom: top + scale(32) };
-        text(dc, a.fonts.icons, glyph, &icon, C_ACCENT, DT_CENTER | ONE_LINE);
-        let name = RECT { left: left + scale(32), top: top + scale(11), right: r.right - scale(12), bottom: top + scale(33) };
-        text(dc, a.fonts.bold, title, &name, C_TEXT, DT_LEFT | ONE_LINE);
-        let line2 = RECT { top: top + scale(34), bottom: top + scale(54), ..name };
-        text(dc, a.fonts.small, &desc, &line2, C_DIM, DT_LEFT | DT_END_ELLIPSIS | ONE_LINE);
-        app().home_items.push((r, item));
+    for (label, cards) in tools {
+        section(dc, label, x0, y, colw);
+        y += scale(26);
+        let n = cards.len();
+        for (i, (glyph, title, desc, item)) in cards.into_iter().enumerate() {
+            let r = card(i, y);
+            let hovered = app().hover == Hit::Home(app().home_items.len());
+            round_rect(dc, &r, scale(12), if hovered { C_CARD_HOVER } else { C_CARD }, Some(C_CARD_EDGE));
+            let icon = RECT { left: r.left + scale(6), top: r.top + scale(12), right: r.left + scale(26), bottom: r.top + scale(32) };
+            text(dc, a.fonts.icons, glyph, &icon, C_ACCENT, DT_CENTER | ONE_LINE);
+            let name = RECT { left: r.left + scale(32), top: r.top + scale(11), right: r.right - scale(12), bottom: r.top + scale(33) };
+            text(dc, a.fonts.bold, title, &name, C_TEXT, DT_LEFT | ONE_LINE);
+            let line2 = RECT { top: r.top + scale(34), bottom: r.top + scale(54), ..name };
+            text(dc, a.fonts.small, &desc, &line2, C_DIM, DT_LEFT | DT_END_ELLIPSIS | ONE_LINE);
+            app().home_items.push((r, item));
+        }
+        y += rows_h(n) + scale(14);
     }
-    let rows = (cards + per_row - 1) / per_row;
-    y += rows * (ch + gap) + scale(20);
+    y += scale(6);
 
     // favorite folders
     section(dc, "즐겨찾는 폴더", x0, y, colw);
