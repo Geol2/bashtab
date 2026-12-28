@@ -84,37 +84,59 @@
       border: 1px solid var(--line); border-radius: 12px; overflow: hidden;
       background: #000; box-shadow: 0 30px 80px rgba(0, 0, 0, .6);
     }
-    /* tabs live in the title bar, like the app */
-    .tabbar { display: flex; align-items: flex-end; height: 40px; padding: 0 0 0 8px; background: #202020; overflow: hidden; }
+    /* tabs float in the title bar, like the app */
+    .tabbar { display: flex; align-items: center; gap: 4px; height: 48px; padding: 0 0 0 8px; background: #17171a; overflow: hidden; }
     .tabbar button {
-      all: unset; cursor: pointer; display: flex; align-items: center; gap: 8px;
-      width: 170px; min-width: 0; height: 32px; padding: 0 10px 0 12px; font-size: 12px; color: #969696;
-      border-radius: 12px 12px 0 0; position: relative; box-sizing: border-box;
+      all: unset; cursor: pointer; display: flex; align-items: center; gap: 9px;
+      width: 172px; min-width: 0; height: 34px; padding: 0 12px; font-size: 13px; color: #a6a6ae;
+      border-radius: 9px; box-sizing: border-box;
     }
-    .tabbar button:not(.on):not(.plus)::after { content: ''; position: absolute; right: 0; top: 9px; bottom: 9px; width: 1px; background: #3e3e42; }
-    .tabbar button:hover:not(.on) { background: #2e2e32; }
-    .tabbar button.on { background: #0e0e10; color: #f0f0f0; }
-    .tabbar .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--accent); flex: none; }
+    .tabbar button:hover:not(.on) { background: #1d1d21; }
+    .tabbar button.on { background: #2c2c33; color: #f0f0f0; }
+    .tabbar button:focus-visible { outline: 2px solid var(--accent-2); outline-offset: -2px; }
+    .tabbar .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--accent); flex: none; }
     .tabbar .dot.wsl { background: #aa6ee6; }
-    .tabbar .dot.home { background: #64646a; }
     .tabbar .t { flex: 1; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-    .tabbar .x { opacity: .7; }
-    .tabbar .plus { width: 30px; height: 28px; margin: 0 0 2px 4px; justify-content: center; padding: 0; color: #f0f0f0; font-size: 15px; border-radius: 8px; }
-    .tabbar .chev { color: #969696; font-size: 11px; margin: 0 0 9px 4px; }
-    .tabbar .ctrls { margin-left: auto; align-self: stretch; display: flex; color: #ccc; font-size: 12px; }
+    .tabbar .x { visibility: hidden; }
+    .tabbar button.on .x, .tabbar button:hover .x { visibility: visible; }
+    .tabbar .plus { flex: none; width: 34px; height: 32px; justify-content: center; padding: 0; color: #f0f0f0; font-size: 17px; }
+    .tabbar .plus:hover:not(.on) { background: #2c2c33; }
+    .tabbar .chev { color: #a6a6ae; font-size: 11px; margin: -5px 0 0 2px; }
+    .tabbar .ctrls { margin-left: auto; align-self: stretch; display: flex; color: #f0f0f0; font-size: 12px; }
     .tabbar .ctrls span { width: 46px; display: grid; place-items: center; }
-    .term.home { background: #0e0e10; color: var(--fg); font-family: var(--sans); white-space: normal; padding: 28px 32px; }
-    .home h4 { margin: 0; font-size: 22px; }
-    .home .hsub { color: var(--dim); font-size: 13px; margin: 2px 0 18px; }
-    .home .lbl { color: var(--dim); font-size: 11.5px; margin: 0 0 8px; }
-    .home .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; margin-bottom: 18px; }
-    .home .hc { background: #1c1c20; border: 1px solid #303036; border-radius: 10px; padding: 10px 12px; font-size: 13px; font-weight: 600; display: flex; align-items: center; gap: 8px; }
-    .home .hc small { display: block; font-weight: 400; color: var(--dim); font-size: 11px; }
-    .home .fav { background: #1c1c20; border: 1px solid #303036; border-radius: 9px; padding: 9px 12px; font-size: 13px; font-weight: 600; margin-bottom: 6px; display: flex; gap: 14px; }
-    .home .fav span { font-weight: 400; color: var(--dim); font-size: 11.5px; font-family: var(--mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .ic { width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round; }
+
+    /* the home page of the app: a menu, recent folders as tiles, favorites */
+    .term.home { display: flex; padding: 0; background: #17171a; color: #f0f0f0; font: 400 12px/18px var(--sans); white-space: normal; }
+    .home .menu { flex: none; width: 176px; padding: 8px 10px 12px; display: flex; flex-direction: column; gap: 2px; font-size: 13px; color: #a6a6ae; }
+    .home .menu div { display: flex; align-items: center; gap: 11px; height: 36px; padding: 0 11px; border-radius: 9px; }
+    .home .menu .on { background: #2c2c33; color: #f0f0f0; font-weight: 600; }
+    .home .menu .on .ic { color: var(--accent); }
+    .home .menu small { margin-left: auto; font-size: 12px; }
+    .home .menu .opt { margin-top: auto; }
+    .home .page { flex: 1; min-width: 0; padding: 24px 28px 18px; background: #1d1d21; border-radius: 16px 0 0 0; }
+    .home .head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; }
+    .home h4 { margin: 0; font-size: 22px; line-height: 32px; font-weight: 600; }
+    .home h5 { margin: 18px 0 4px; font-size: 13px; line-height: 20px; font-weight: 600; }
+    .home .shells { display: flex; gap: 8px; }
+    .home .shell { display: flex; align-items: center; gap: 9px; height: 36px; padding: 0 13px; border-radius: 9px; background: #25252b; font-size: 13px; font-weight: 600; }
+    .home .shell i { width: 8px; height: 8px; border-radius: 50%; background: var(--accent); }
+    .home .shell i.wsl { background: #aa6ee6; }
+    .home .tiles { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 16px; }
+    .home .tile { min-width: 0; height: 88px; padding: 12px 15px; border-radius: 14px; background: #25252b; color: #a6a6ae; display: flex; flex-direction: column; justify-content: space-between; }
+    .home .tile p { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 0; }
+    .home .tile b { font-size: 16px; line-height: 22px; font-weight: 600; color: #f0f0f0; }
+    .home .tile span { display: flex; align-items: center; gap: 5px; min-width: 0; font-family: var(--mono); font-size: 11.5px; }
+    .home .tile .ic { width: 12px; height: 12px; }
+    .home .tile.last, .home .tile.last b { background: var(--accent); color: #0e0e10; }
+    .home .path { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .home .fav { display: flex; align-items: center; gap: 10px; height: 36px; padding: 0 6px; color: #a6a6ae; }
+    .home .fav + .fav { border-top: 1px solid #2c2c33; }
+    .home .fav .ic { color: #f0b43c; }
+    .home .fav b { flex: none; width: 110px; font-size: 13px; font-weight: 600; color: #f0f0f0; }
     .term {
       font-family: var(--mono); font-size: 13.5px; line-height: 1.55; color: #ccc;
-      padding: 14px 16px 22px; min-height: 300px; white-space: pre-wrap; word-break: break-all;
+      padding: 14px 16px 22px; min-height: 400px; white-space: pre-wrap; word-break: break-all;
     }
     .g { color: var(--green); } .m { color: var(--magenta); } .y { color: var(--yellow); } .c { color: var(--cyan); } .r { color: #f14c4c; } .d { color: #777; }
     .cursor { display: inline-block; width: 8px; height: 1.1em; vertical-align: -2px; background: #ccc; animation: blink 1s steps(1) infinite; }
@@ -163,6 +185,14 @@
       .tabbar .ctrls, .tabbar .chev { display: none; }
       .tabbar button { width: auto; flex: 1; padding: 0 8px; }
       .tabbar .x { display: none; }
+      .home .menu { width: 52px; padding: 8px 7px 12px; }
+      .home .menu div { padding: 0; justify-content: center; }
+      .home .menu span, .home .menu small { display: none; }
+      .home .page { padding: 18px 16px 14px; }
+      .home h4 { font-size: 19px; }
+      .home .tiles { grid-template-columns: 1fr; }
+      .home .tile { height: 72px; }
+      .home .fav b { width: 48px; }
       .term { font-size: 12px; min-height: 240px; }
     }
   </style>
@@ -179,7 +209,7 @@
     </nav>
 
     <header class="hero">
-      <span class="pill"><b>v0.10.3</b> Windows · 무설치 · 950KB</span>
+      <span class="pill"><b>v0.11.0</b> Windows · 무설치 · 950KB</span>
       <h1>Git Bash를 <span class="tab">[탭]</span>으로.</h1>
       <p class="lead">평소 쓰던 Git Bash(mintty) 창을 그대로 탭 안에 담았습니다. 새 터미널을 배울 필요 없이, 창 열 개 대신 탭 열 개.</p>
       <div class="cta">
@@ -196,7 +226,7 @@
 
       <div class="window" aria-label="bashtab 실행 화면 예시">
         <div class="tabbar" role="tablist">
-          <button data-i="3"><span class="dot home"></span><span class="t">새 탭</span><span class="x">×</span></button>
+          <button data-i="3"><svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 7.5L8 3l5.5 4.5V13h-11z"/></svg><span class="t">홈</span><span class="x">×</span></button>
           <button class="on" data-i="0"><span class="dot"></span><span class="t">~/projects/web</span><span class="x">×</span></button>
           <button data-i="1"><span class="dot"></span><span class="t">~/projects/api</span><span class="x">×</span></button>
           <button data-i="2"><span class="dot wsl"></span><span class="t">user@PC: ~</span><span class="x">×</span></button>
@@ -326,6 +356,10 @@
 
   <script>
     const P = (dir) => `\n<span class="g">user@PC</span> <span class="m">MINGW64</span> <span class="y">${dir}</span>`;
+    const ic = (d) => `<svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><path d="${d}"/></svg>`;
+    const menu = (cls, d, name, note = '') => `<div class="${cls}">${ic(d)}<span>${name}</span><small>${note}</small></div>`;
+    const tile = (cls, name, branch) => `<div class="tile ${cls}"><p><b>${name}</b><span>${ic('M5 5.5v5M5 5.5a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3zM5 13.5a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3zM11 7a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3zM11 7c0 2.5-6 1.5-6 3.5')}${branch}</span></p><div class="path">C:\\Users\\user\\projects\\${name}</div></div>`;
+    const fav = (name, path) => `<div class="fav">${ic('M8 2.3l1.8 3.6 4 .6-2.9 2.8.7 4L8 11.4l-3.6 1.9.7-4L2.2 6.5l4-.6z')}<b>${name}</b><span class="path">${path}</span></div>`;
     const screens = [
       {
         title: '~/projects/web',
@@ -340,17 +374,24 @@
         html: `\n<span class="g">user@PC</span>:<span class="c">~</span>$ uname -sr\nLinux 6.6.87.2-microsoft-standard-WSL2\n<span class="g">user@PC</span>:<span class="c">~</span>$ <span class="cursor"></span>`,
       },
       {
-        title: 'bashtab',
+        title: '홈',
         home: true,
-        html: `<h4>bashtab</h4><p class="hsub">새 탭에서 열 셸이나 폴더를 고르세요.</p>
-          <p class="lbl">셸</p>
-          <div class="cards">
-            <div class="hc"><i class="dot" style="width:8px;height:8px;border-radius:50%;background:var(--accent)"></i><div>Git Bash<small>Git for Windows · MINGW64</small></div></div>
-            <div class="hc"><i class="dot" style="width:8px;height:8px;border-radius:50%;background:#aa6ee6"></i><div>Ubuntu<small>WSL · 기본 배포판</small></div></div>
+        html: `<div class="menu">
+            ${menu('on', 'M2.5 7.5L8 3l5.5 4.5V13h-11z', '홈')}
+            ${menu('', 'M5.5 2h5v4h-5zM1.5 10h5v4h-5zM9.5 10h5v4h-5zM8 6v2M4 10V8h8v2', 'SSH 접속', '3')}
+            ${menu('', 'M2 3h12v8H2zM5.5 13.5h5', '원격 데스크톱', '2')}
+            ${menu('', 'M2 4h4.5L8 5.5h6V13H2z', 'Git 저장소', '12')}
+            ${menu('', 'M8 2.5v8M4.5 7L8 10.5 11.5 7M3 13.5h10', 'GitHub 저장소')}
+            ${menu('', 'M2 3h12v10H2zM2.5 11.5l3.5-4 3 3 2-1.8 2.5 2.8', '이미지 변환')}
+            ${menu('opt', 'M2.5 5h6M11.5 5h2M2.5 11h2M7.5 11h6M10 6.5a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3zM6 12.5a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3z', '옵션', 'v0.11.0')}
           </div>
-          <p class="lbl">즐겨찾는 폴더</p>
-          <div class="fav">web<span>C:\\Users\\user\\projects\\web</span></div>
-          <div class="fav">api<span>C:\\Users\\user\\projects\\api</span></div>`,
+          <div class="page">
+            <div class="head"><h4>이어서 작업하기</h4><div class="shells"><div class="shell"><i></i>Git Bash</div><div class="shell"><i class="wsl"></i>Ubuntu</div></div></div>
+            <div class="tiles">${tile('last', 'web', 'main')}${tile('', 'api', 'feature/login')}${tile('', 'docs', 'main')}${tile('', 'infra', 'release')}</div>
+            <h5>즐겨찾는 폴더</h5>
+            ${fav('web', 'C:\\Users\\user\\projects\\web')}
+            ${fav('notes', 'D:\\notes')}
+          </div>`,
       },
     ];
     screens[0].html += `${P('~/projects/web')}<span class="c"> (main)</span>\n$ <span class="cursor"></span>`;
