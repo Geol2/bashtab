@@ -13,10 +13,13 @@ use crate::commands::*;
 use crate::drag::*;
 use crate::github_view;
 use crate::home::*;
+use crate::images_view;
 use crate::layout::*;
 use crate::list_page::Page;
+use crate::nav::*;
 use crate::rdp_view;
 use crate::repos_view;
+use crate::smooth::*;
 use crate::ssh_view;
 use crate::status::*;
 use crate::win::*;
@@ -26,9 +29,9 @@ pub(crate) const fn rgb(r: u8, g: u8, b: u8) -> u32 {
 }
 
 pub(crate) const C_BAR: u32 = rgb(32, 32, 32);
-pub(crate) const C_ACTIVE: u32 = rgb(14, 14, 16); // active tab + home background
+pub(crate) const C_ACTIVE: u32 = rgb(14, 14, 16); // background of the other windows
 pub(crate) const C_HOVER: u32 = rgb(46, 46, 50);
-const C_CLOSE_HOVER: u32 = rgb(80, 80, 84);
+pub(crate) const C_CLOSE_HOVER: u32 = rgb(80, 80, 84);
 const C_CAPTION_CLOSE: u32 = rgb(196, 43, 28);
 pub(crate) const C_SEP: u32 = rgb(62, 62, 66);
 pub(crate) const C_ACCENT: u32 = rgb(241, 78, 50);
@@ -41,6 +44,16 @@ const C_SSH: u32 = rgb(60, 180, 190);
 pub(crate) const C_CARD: u32 = rgb(28, 28, 32);
 pub(crate) const C_CARD_HOVER: u32 = rgb(40, 40, 46);
 pub(crate) const C_CARD_EDGE: u32 = rgb(48, 48, 54);
+// the tab bar and the home tab: no outlines, each layer a little lighter
+pub(crate) const C_FRAME: u32 = rgb(23, 23, 26); // tab bar and menu
+pub(crate) const C_SURFACE: u32 = rgb(29, 29, 33); // the page on it
+pub(crate) const C_TILE: u32 = rgb(37, 37, 43);
+pub(crate) const C_TILE_HOVER: u32 = rgb(48, 48, 56);
+pub(crate) const C_SELECTED: u32 = rgb(44, 44, 51); // active tab, menu entry
+pub(crate) const C_SOFT: u32 = rgb(166, 166, 174); // text less important than C_TEXT
+pub(crate) const C_ON_ACCENT: u32 = rgb(14, 14, 16);
+pub(crate) const C_ACCENT_HOVER: u32 = rgb(255, 122, 92);
+pub(crate) const C_STAR: u32 = rgb(240, 180, 60);
 
 /// Windows 11 ships "Segoe Fluent Icons"; Windows 10 has "Segoe MDL2 Assets"
 /// with the same code points for the caption glyphs.
@@ -78,7 +91,7 @@ pub(crate) fn update_fonts() {
     let a = app();
     unsafe {
         let f = &a.fonts;
-        for h in [f.ui, f.bold, f.title, f.small, f.mono, f.icons] {
+        for h in [f.ui, f.bold, f.title, f.small, f.mono, f.icons, f.body, f.strong, f.tile, f.code, f.icons_mid, f.icons_big] {
             if !h.is_null() {
                 DeleteObject(h as _);
             }
@@ -90,6 +103,12 @@ pub(crate) fn update_fonts() {
             small: make_font(11, 400, "Segoe UI"),
             mono: make_font(11, 400, "Cascadia Mono"),
             icons: make_font(10, 400, a.icon_face),
+            body: make_font(13, 400, "Segoe UI"),
+            strong: make_font(13, 600, "Segoe UI"),
+            tile: make_font(18, 600, "Segoe UI"),
+            code: make_font(12, 400, "Cascadia Mono"),
+            icons_mid: make_font(14, 400, a.icon_face),
+            icons_big: make_font(16, 400, a.icon_face),
         };
     }
 }
@@ -167,6 +186,19 @@ pub(crate) unsafe fn text(hdc: HDC, font: HFONT, s: &str, r: &RECT, color: u32, 
     SelectObject(hdc, old);
 }
 
+/// Width of `s` on one line.
+pub(crate) unsafe fn text_w(hdc: HDC, font: HFONT, s: &str) -> i32 {
+    if s.is_empty() {
+        return 0;
+    }
+    let w: Vec<u16> = join_hangul(s).encode_utf16().collect();
+    let mut r = RECT { left: 0, top: 0, right: 0, bottom: 0 };
+    let old = SelectObject(hdc, font as _);
+    DrawTextW(hdc, w.as_ptr() as _, w.len() as i32, &mut r, DT_CALCRECT | DT_SINGLELINE | DT_NOPREFIX);
+    SelectObject(hdc, old);
+    r.right
+}
+
 pub(crate) const ONE_LINE: u32 = DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX;
 
 pub(crate) fn profile_color(p: Option<&Profile>) -> u32 {
@@ -181,8 +213,7 @@ pub(crate) fn profile_color(p: Option<&Profile>) -> u32 {
 unsafe fn paint_bar(dc: HDC, rc: &RECT) {
     let a = app();
     let bh = bar_h();
-    fill(dc, &RECT { left: 0, top: 0, right: rc.right, bottom: bh }, C_BAR);
-    let radius = scale(16);
+    fill(dc, &RECT { left: 0, top: 0, right: rc.right, bottom: bh }, C_FRAME);
     let s = strip();
 
     // the dragged tab is drawn last, under the cursor
@@ -197,39 +228,38 @@ unsafe fn paint_bar(dc: HDC, rc: &RECT) {
         }
         let active = i == a.active;
         let hovered = a.hover == Hit::Tab(i) || a.hover == Hit::Close(i);
-        if active && r.bottom < bh {
-            // in an upper row, with other tabs below it
-            let p = RECT { left: r.left + scale(2), right: r.right - scale(2), top: r.top + scale(2), bottom: r.bottom - scale(1) };
-            round_rect(dc, &p, scale(12), C_ACTIVE, Some(C_SEP));
-        } else if active {
-            // rounded top corners; the bottom runs into the body below
-            round_rect(dc, &RECT { bottom: r.bottom + radius, ..r }, radius, C_ACTIVE, None);
-        } else if hovered {
-            let h = RECT { left: r.left + scale(2), right: r.right - scale(2), top: r.top + scale(2), bottom: r.bottom - scale(4) };
-            round_rect(dc, &h, scale(12), C_HOVER, None);
-        } else if a.active != i + 1 {
-            fill(dc, &RECT { left: r.right - 1, top: r.top + scale(9), bottom: r.bottom - scale(9), ..r }, C_SEP);
+        let pill = pill_rect(&r);
+        if active || hovered {
+            panel(dc, &pill, scale(9), if active { C_SELECTED } else { C_SURFACE });
         }
         let cr = close_rect(&r);
         if a.hover == Hit::Close(i) {
-            round_rect(dc, &cr, scale(6), C_CLOSE_HOVER, None);
+            panel(dc, &cr, scale(4), C_CLOSE_HOVER);
         }
         let title = if t.is_home() || !t.hwnd().is_null() { t.title() } else { "시작 중…" };
         let title = if t.panes.len() > 1 { format!("{title} (+{})", t.panes.len() - 1) } else { title.to_string() };
         let cy = (r.top + r.bottom) / 2;
+        let color = if active { C_TEXT } else { C_SOFT };
         let dx = r.left + scale(12);
-        dot(dc, dx, cy, scale(6), profile_color(t.profile()));
-        let tr = RECT { left: dx + scale(14), right: cr.left - scale(4), ..r };
-        let color = if active { C_TEXT } else { C_DIM };
-        text(dc, a.fonts.ui, &title, &tr, color, DT_LEFT | DT_END_ELLIPSIS | ONE_LINE);
-        let (icon, icon_color) = if t.pinned { ("\u{E840}", C_DIM) } else { ("\u{E8BB}", color) };
-        text(dc, a.fonts.icons, icon, &cr, icon_color, DT_CENTER | ONE_LINE);
+        if t.is_home() {
+            text(dc, a.fonts.icons_mid, "\u{E80F}", &RECT { left: dx - scale(2), right: dx + scale(14), ..r }, color, DT_CENTER | ONE_LINE);
+        } else {
+            dot(dc, dx, cy, scale(7), profile_color(t.profile()));
+        }
+        // the close button shows on the active tab and under the mouse
+        let marked = t.pinned || active || hovered;
+        let tr = RECT { left: dx + scale(if t.is_home() { 21 } else { 16 }), right: if marked { cr.left - scale(4) } else { pill.right - scale(10) }, ..r };
+        text(dc, a.fonts.body, &title, &tr, color, DT_LEFT | DT_END_ELLIPSIS | ONE_LINE);
+        if marked {
+            let (icon, icon_color) = if t.pinned { ("\u{E840}", C_SOFT) } else { ("\u{E8BB}", color) };
+            text(dc, a.fonts.icons, icon, &cr, icon_color, DT_CENTER | ONE_LINE);
+        }
         RestoreDC(dc, saved);
     }
     for (r, h, more) in tab_arrows().into_iter().flatten() {
         if a.hover == h && more {
             let b = RECT { top: r.top + scale(4), bottom: r.bottom - scale(4), ..r };
-            round_rect(dc, &b, scale(8), C_HOVER, None);
+            panel(dc, &b, scale(9), C_SELECTED);
         }
         let g = if h == Hit::TabsLeft { "\u{E76B}" } else { "\u{E76C}" };
         text(dc, a.fonts.icons, g, &r, if more { C_TEXT } else { C_SEP }, DT_CENTER | ONE_LINE);
@@ -237,26 +267,26 @@ unsafe fn paint_bar(dc: HDC, rc: &RECT) {
 
     let pr = plus_rect();
     if a.hover == Hit::Plus {
-        round_rect(dc, &pr, scale(8), C_HOVER, None);
+        panel(dc, &pr, scale(9), C_SELECTED);
     }
-    text(dc, a.fonts.icons, "\u{E710}", &pr, C_TEXT, DT_CENTER | ONE_LINE);
+    text(dc, a.fonts.icons_mid, "\u{E710}", &pr, C_TEXT, DT_CENTER | ONE_LINE);
     let mr = menu_rect();
     if a.hover == Hit::Menu {
-        round_rect(dc, &mr, scale(8), C_HOVER, None);
+        panel(dc, &mr, scale(9), C_SELECTED);
     }
-    text(dc, a.fonts.icons, "\u{E70D}", &mr, C_DIM, DT_CENTER | ONE_LINE);
+    text(dc, a.fonts.icons, "\u{E70D}", &mr, C_SOFT, DT_CENTER | ONE_LINE);
 
     let cb = cmds_btn_rect();
     if a.hover == Hit::Cmds || a.cmds_open {
-        round_rect(dc, &cb, scale(8), C_HOVER, None);
+        panel(dc, &cb, scale(9), C_SELECTED);
     }
-    text(dc, a.fonts.icons, "\u{E756}", &cb, if a.cmds_open { C_TEXT } else { C_DIM }, DT_CENTER | ONE_LINE);
+    text(dc, a.fonts.icons_mid, "\u{E756}", &cb, if a.cmds_open { C_TEXT } else { C_SOFT }, DT_CENTER | ONE_LINE);
     let sb = split_btn_rect();
     let split = a.tabs.get(a.active).map_or(0, |t| t.panes.len());
     if a.hover == Hit::Split || split > 1 {
-        round_rect(dc, &sb, scale(8), C_HOVER, None);
+        panel(dc, &sb, scale(9), C_SELECTED);
     }
-    text(dc, a.fonts.icons, "\u{E8A9}", &sb, if split > 1 { C_TEXT } else { C_DIM }, DT_CENTER | ONE_LINE);
+    text(dc, a.fonts.icons_mid, "\u{E8A9}", &sb, if split > 1 { C_TEXT } else { C_SOFT }, DT_CENTER | ONE_LINE);
 
     // caption buttons
     let glyph = if a.focused { C_TEXT } else { C_FAINT };
@@ -308,13 +338,17 @@ pub(crate) unsafe fn paint(hwnd: HWND) {
         Some(t) if t.is_home() => {
             let saved = SaveDC(mem);
             IntersectClipRect(mem, body.left, body.top, body.right, body.bottom);
+            a.home_items.clear();
+            let page = paint_nav(mem, &body);
             match t.list {
-                Some((Page::Repos, _)) => repos_view::paint(mem, &body),
-                Some((Page::GitHub, _)) => github_view::paint(mem, &body),
-                Some((Page::Ssh, _)) => ssh_view::paint(mem, &body),
-                Some((Page::Rdp, _)) => rdp_view::paint(mem, &body),
-                None => paint_home(mem, &body),
+                Some((Page::Repos, _)) => repos_view::paint(mem, &page),
+                Some((Page::GitHub, _)) => github_view::paint(mem, &page),
+                Some((Page::Ssh, _)) => ssh_view::paint(mem, &page),
+                Some((Page::Rdp, _)) => rdp_view::paint(mem, &page),
+                Some((Page::Images, _)) => images_view::paint(mem, &page),
+                None => paint_home(mem, &page),
             }
+            paint_nav_tip(mem);
             RestoreDC(mem, saved);
         }
         Some(t) => {

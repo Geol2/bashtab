@@ -37,14 +37,6 @@ pub fn load() {
     app().repos.list = repos::load(&cache_file());
 }
 
-/// Second line of the card on the home page.
-pub fn card_text() -> String {
-    match app().repos.list.len() {
-        0 => "이 PC의 git 폴더를 찾아 모아 보기".into(),
-        n => format!("이 PC의 git 폴더 {n}개 모아 보기"),
-    }
-}
-
 /// Show the page, on top of a fresh search if needed.
 pub fn open() {
     show(Some(Page::Repos));

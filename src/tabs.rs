@@ -100,7 +100,7 @@ impl Tab {
     }
     pub(crate) fn title(&self) -> &str {
         match self.pane() {
-            None => "새 탭",
+            None => "홈",
             Some(p) if p.title.is_empty() => p.profile.label(),
             Some(p) => &p.title,
         }
@@ -444,6 +444,7 @@ pub(crate) fn activate(i: usize) {
     a.active = i;
     if a.tabs[i].is_home() {
         update_recent();
+        read_branches();
     }
     layout();
     focus_active();

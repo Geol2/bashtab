@@ -16,8 +16,10 @@ mod git_setup;
 mod github;
 mod github_view;
 mod home;
+mod images_view;
 mod layout;
 mod menu;
+mod nav;
 mod paint;
 mod list_page;
 mod pdf;
@@ -27,6 +29,7 @@ mod repos;
 mod repos_view;
 mod server_form;
 mod settings;
+mod smooth;
 mod ssh;
 mod ssh_view;
 mod status;
@@ -304,6 +307,9 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
                 }
                 if list_page::showing(list_page::Page::Rdp) {
                     rdp_view::reload();
+                }
+                if a.tabs.get(a.active).is_some_and(Tab::is_home) {
+                    read_branches(); // another program may have switched them
                 }
                 focus_active();
                 redraw_active();
@@ -588,6 +594,7 @@ fn main() {
             distros: wsl_distros(),
             favorites: Vec::new(),
             recent: Vec::new(),
+            branches: Default::default(),
             repos: Default::default(),
             github: Default::default(),
             hosts: Vec::new(),
@@ -620,6 +627,12 @@ fn main() {
                 small: null_mut(),
                 mono: null_mut(),
                 icons: null_mut(),
+                body: null_mut(),
+                strong: null_mut(),
+                tile: null_mut(),
+                code: null_mut(),
+                icons_mid: null_mut(),
+                icons_big: null_mut(),
             },
             icon_face: icon_face(),
             hover: Hit::None,

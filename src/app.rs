@@ -1,5 +1,6 @@
 //! The application state, and the types shared between the modules.
 
+use std::collections::HashMap;
 use std::path::PathBuf;
 use std::ptr::null_mut;
 
@@ -68,11 +69,10 @@ pub(crate) enum HomeItem {
     Recent(usize),
     Version, // release notes of this version
     Update,  // install the newer version, or restart into it
-    FontPick,
-    FontSmaller,
-    FontBigger,
+    Options,
+    ImagesOpen,
     Convert(Tool),
-    ListClose, // from a list page back to the home page
+    HomeOpen, // from a list page back to the home page
     ReposOpen,
     ReposScan,
     Repo(usize), // index into App::repos.list
@@ -100,6 +100,13 @@ pub(crate) struct Fonts {
     pub(crate) small: HFONT,
     pub(crate) mono: HFONT,
     pub(crate) icons: HFONT,
+    // the tab bar and the home tab
+    pub(crate) body: HFONT,
+    pub(crate) strong: HFONT,
+    pub(crate) tile: HFONT, // names of recent folders
+    pub(crate) code: HFONT, // branches
+    pub(crate) icons_mid: HFONT,
+    pub(crate) icons_big: HFONT,
 }
 
 pub(crate) struct App {
@@ -111,6 +118,7 @@ pub(crate) struct App {
     pub(crate) distros: Vec<String>, // default distribution first
     pub(crate) favorites: Vec<String>,
     pub(crate) recent: Vec<String>, // most recent first
+    pub(crate) branches: HashMap<String, String>, // recent folder -> branch checked out there
     pub(crate) repos: repos_view::Repos,
     pub(crate) github: github_view::GitHub,
     pub(crate) hosts: Vec<Host>, // servers in ~/.ssh/config

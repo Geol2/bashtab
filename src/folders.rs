@@ -11,6 +11,7 @@ use windows_sys::Win32::UI::WindowsAndMessaging::*;
 use crate::app::*;
 use crate::menu::*;
 use crate::paint::*;
+use crate::repos;
 use crate::tabs::*;
 use crate::win::*;
 
@@ -99,6 +100,14 @@ pub(crate) fn update_recent() {
     }
     a.recent.truncate(MAX_RECENT);
     save_recent();
+}
+
+/// Look up what branch each recent folder is on, for its tile. Only on this
+/// PC's own drives: asking a network drive that is gone takes seconds.
+pub(crate) fn read_branches() {
+    let a = app();
+    let local = a.recent.iter().filter(|p| repos::on_fixed_drive(p));
+    a.branches = local.filter_map(|p| Some((p.clone(), repos::branch_at(Path::new(p))?))).collect();
 }
 
 pub(crate) fn pick_folder() {

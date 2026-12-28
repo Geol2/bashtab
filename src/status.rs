@@ -147,14 +147,7 @@ pub(crate) unsafe fn paint_status(dc: HDC, r: &RECT) {
     let st = &a.stats;
     let mut x = r.left + scale(12);
     let cy = (r.top + r.bottom) / 2 + 1;
-    let width = |s: &str| {
-        let w: Vec<u16> = s.encode_utf16().collect();
-        let old = SelectObject(dc, a.fonts.small as _);
-        let mut m = RECT { left: 0, top: 0, right: 0, bottom: 0 };
-        DrawTextW(dc, w.as_ptr() as _, w.len() as i32, &mut m, DT_CALCRECT | DT_SINGLELINE | DT_NOPREFIX);
-        SelectObject(dc, old);
-        m.right - m.left
-    };
+    let width = |s: &str| text_w(dc, a.fonts.small, s);
     let mut t = zeroed();
     GetLocalTime(&mut t);
     let (h, ampm) = match t.wHour {

@@ -35,14 +35,6 @@ pub(crate) fn open() {
     show(Some(Page::Ssh));
 }
 
-/// Second line of the card on the home page.
-pub(crate) fn card_text() -> String {
-    match app().hosts.len() {
-        0 => "서버를 등록해 두고 바로 접속".into(),
-        n => format!("등록한 서버 {n}개에 바로 접속"),
-    }
-}
-
 /// Connect to server `i` in tab `slot` (a home tab) or a new one.
 pub(crate) fn connect(slot: Option<usize>, i: usize) {
     if let Some(h) = app().hosts.get(i) {
