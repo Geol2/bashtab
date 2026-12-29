@@ -12,7 +12,9 @@ use crate::closing::close_panes;
 use crate::folders::*;
 use crate::layout::*;
 use crate::paint::*;
+use crate::rdp::Mode;
 use crate::rdp_view;
+use crate::server_form::{self, Kind};
 use crate::ssh_view;
 use crate::settings::*;
 use crate::tabs::*;
@@ -39,6 +41,13 @@ const MENU_PANE_EVEN: usize = 17;
 const MENU_OPTIONS: usize = 18;
 pub(crate) const MENU_CONVERT: usize = 19; // MENU_CONVERT + index into Tool::ALL
 const MENU_PIN: usize = 30;
+const MENU_SSH_OPEN: usize = 31;
+const MENU_SFTP: usize = 32;
+const MENU_SSH_ADD: usize = 33;
+const MENU_RDP_WINDOW: usize = 34;
+const MENU_RDP_FULL: usize = 35;
+const MENU_RDP_ADMIN: usize = 36;
+const MENU_RDP_ADD: usize = 37;
 pub(crate) const MENU_FONT: usize = 1000; // MENU_FONT + font index
 pub(crate) const MENU_WSL: usize = 100; // MENU_WSL + distro index
 const MENU_GO: usize = 2000; // MENU_GO + index into jump_folders()
@@ -121,12 +130,71 @@ pub(crate) fn show_menu() {
     }
 }
 
+/// Right-click menu on a server: every way to reach it. The two lists are
+/// matched by address, so a server in both has SSH, SFTP and Remote Desktop
+/// on either page.
+pub(crate) fn server_menu(item: HomeItem) {
+    let a = app();
+    let (host, desktop) = match item {
+        HomeItem::Ssh(i) => {
+            let Some(h) = a.hosts.get(i).cloned() else { return };
+            rdp_view::reload();
+            let d = a.desktops.iter().find(|d| d.host().eq_ignore_ascii_case(h.host())).cloned();
+            (Some(h), d)
+        }
+        HomeItem::Rdp(i) => {
+            let Some(d) = a.desktops.get(i).cloned() else { return };
+            ssh_view::reload();
+            let h = a.hosts.iter().find(|h| h.host().eq_ignore_ascii_case(d.host())).cloned();
+            (h, Some(d))
+        }
+        _ => return,
+    };
+    let ssh = match host {
+        Some(_) => vec![(MENU_SSH_OPEN, "SSH 접속"), (MENU_SFTP, "SFTP 파일 전송")],
+        None => vec![(MENU_SSH_ADD, "SSH·SFTP도 쓰기…")],
+    };
+    let rdp = match desktop {
+        Some(_) => vec![
+            (MENU_RDP_WINDOW, "원격 데스크톱: 창으로"),
+            (MENU_RDP_FULL, "원격 데스크톱: 전체 화면"),
+            (MENU_RDP_ADMIN, "원격 데스크톱: 콘솔(관리) 세션"),
+        ],
+        None => vec![(MENU_RDP_ADD, "원격 데스크톱도 쓰기…")],
+    };
+    let (first, second) = if matches!(item, HomeItem::Ssh(_)) { (ssh, rdp) } else { (rdp, ssh) };
+    let items: Vec<(usize, String)> = first.into_iter().chain([(0, "")]).chain(second).map(|(id, l)| (id, l.to_string())).collect();
+    let cmd = unsafe {
+        let mut pt: POINT = zeroed();
+        GetCursorPos(&mut pt);
+        popup(&items, pt)
+    };
+    let slot = Some(a.active);
+    match (cmd, host, desktop) {
+        (MENU_SSH_OPEN, Some(h), _) => start_term(slot, Profile::Ssh(h.alias), None),
+        (MENU_SFTP, Some(h), _) => ssh_view::sftp(slot, &h.alias),
+        (MENU_RDP_WINDOW, _, Some(d)) => rdp_view::connect_to(&d.address, rdp_view::window_mode()),
+        (MENU_RDP_FULL, _, Some(d)) => rdp_view::connect_to(&d.address, Mode::Full),
+        (MENU_RDP_ADMIN, _, Some(d)) => rdp_view::connect_to(&d.address, Mode::Admin),
+        // the name has to be one ssh takes: no blanks
+        (MENU_SSH_ADD, _, Some(d)) => {
+            let alias: String = d.name.chars().map(|c| if c.is_alphanumeric() || "._-".contains(c) { c } else { '-' }).collect();
+            server_form::show(Kind::Ssh, &[alias.trim_matches('-'), d.host(), "", "", "", &d.folder]);
+        }
+        (MENU_RDP_ADD, Some(h), _) => {
+            let host = if h.host().contains(':') { format!("[{}]", h.host()) } else { h.host().to_string() };
+            server_form::show(Kind::Rdp, &[&h.alias, &host, "", &h.folder]);
+        }
+        _ => {}
+    }
+}
+
 /// Right-click menu on a tab.
 pub(crate) fn tab_menu(i: usize) {
     let a = app();
     let Some(t) = a.tabs.get(i) else { return };
     let mut items = Vec::new();
-    let remote = matches!(t.profile(), Some(Profile::Ssh(_))); // has other folders
+    let remote = t.profile().is_some_and(Profile::is_remote); // has other folders
     let folders = if remote || t.hwnd().is_null() { Vec::new() } else { jump_folders() };
     for (k, f) in folders.iter().enumerate() {
         items.push((MENU_GO + k, format!("이동: {}\t{}", folder_name(f), short_path(f, 48))));

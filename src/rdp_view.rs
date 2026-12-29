@@ -1,6 +1,7 @@
 //! The "원격 데스크톱" page: PCs opened with Windows' Remote Desktop client,
 //! each in a window of its own.
 
+use std::mem::{size_of, zeroed};
 use std::path::PathBuf;
 use std::process::Command;
 
@@ -10,7 +11,7 @@ use windows_sys::Win32::Graphics::Gdi::*;
 use crate::app::*;
 use crate::list_page::*;
 use crate::paint::*;
-use crate::rdp;
+use crate::rdp::{self, Mode};
 use crate::win::*;
 
 pub(crate) fn list_file() -> PathBuf {
@@ -36,10 +37,28 @@ pub(crate) fn open() {
 }
 
 pub(crate) fn connect(i: usize) {
-    let Some(d) = app().desktops.get(i) else { return };
+    if let Some(d) = app().desktops.get(i) {
+        connect_to(&d.address, Mode::Last);
+    }
+}
+
+/// A remote screen that fits in a window on the monitor bashtab is on.
+pub(crate) fn window_mode() -> Mode {
+    unsafe {
+        let mut mi: MONITORINFO = zeroed();
+        mi.cbSize = size_of::<MONITORINFO>() as u32;
+        if GetMonitorInfoW(MonitorFromWindow(app().main, MONITOR_DEFAULTTONEAREST), &mut mi) == 0 {
+            return Mode::Window(1280, 800);
+        }
+        let s = mi.rcWork;
+        Mode::Window((s.right - s.left) * 4 / 5, (s.bottom - s.top) * 4 / 5)
+    }
+}
+
+pub(crate) fn connect_to(address: &str, mode: Mode) {
     let root = std::env::var("SystemRoot").unwrap_or_else(|_| r"C:\Windows".into());
     let client = format!(r"{root}\System32\mstsc.exe");
-    if let Err(e) = Command::new(client).arg(format!("/v:{}", d.address)).spawn() {
+    if let Err(e) = Command::new(client).args(rdp::client_args(address, mode)).spawn() {
         message_box(&format!("원격 데스크톱을 열지 못했어요.\n{e}"));
     }
 }
@@ -56,15 +75,13 @@ pub(crate) unsafe fn paint(dc: HDC, body: &RECT) {
     if n > 0 {
         buttons.insert(0, ("목록 편집", Some(HomeItem::RdpEdit)));
     }
-    let hint = "클릭하면 새 창으로 접속해요 · 상대 PC는 Windows Pro 이상에서 원격 데스크톱을 켜 두어야 해요 · 비밀번호는 Windows가 관리해요";
+    let hint = "클릭하면 접속해요 · 우클릭: 전체 화면, 창, 콘솔, SFTP · 상대 PC는 원격 데스크톱을 켜 두어야 해요 · 비밀번호는 Windows가 관리해요";
     let f = paint_frame(dc, body, &title, hint, &buttons);
     if n == 0 {
         f.paint_empty(dc, "등록한 PC가 없어요. '+ PC 추가'를 눌러 주세요");
         return;
     }
-    f.paint_list(dc, rows_h(n) + scale(14), |y| {
-        for (i, d) in a.desktops.iter().enumerate() {
-            f.paint_card(dc, y, i, &d.name, "", &d.address, HomeItem::Rdp(i));
-        }
+    f.paint_folders(dc, &a.desktops, |d| &d.folder, |y, k, i, d| {
+        f.paint_card(dc, y, k, &d.name, "", &d.address, HomeItem::Rdp(i));
     });
 }

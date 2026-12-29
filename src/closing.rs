@@ -113,7 +113,11 @@ pub(crate) fn confirm(pids: &[u32]) -> bool {
                 if names.is_empty() {
                     continue;
                 }
-                let what = if matches!(p.profile, Profile::Ssh(_)) { "SSH 접속 중".into() } else { names.join(", ") };
+                let what = match p.profile {
+                    Profile::Ssh(_) => "SSH 접속 중".into(),
+                    Profile::Sftp(_) => "SFTP 접속 중".into(),
+                    _ => names.join(", "),
+                };
                 running.push((p.title.clone(), what));
             }
             (!running.is_empty()).then(|| question(&running))

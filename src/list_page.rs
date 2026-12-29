@@ -122,6 +122,31 @@ impl Frame {
         paint_thumb(dc, r, self.left + self.width + scale(12), scroll, total);
     }
 
+    /// paint_list for servers arranged by folder, with a heading over each
+    /// folder once there is one. `card` gets the y its folder's cards start
+    /// at, the place among them, the index in `list` and the server.
+    pub(crate) unsafe fn paint_folders<T>(&self, dc: HDC, list: &[T], folder: impl Fn(&T) -> &str, card: impl Fn(i32, usize, usize, &T)) {
+        let (head_h, gap) = (scale(28), scale(14));
+        let headings = list.iter().any(|s| !folder(s).is_empty());
+        let head_h = if headings { head_h } else { 0 };
+        let total = list.chunk_by(|a, b| folder(a) == folder(b)).map(|g| head_h + rows_h(g.len()) + gap).sum();
+        self.paint_list(dc, total, |mut y| {
+            let mut index = 0;
+            for g in list.chunk_by(|a, b| folder(a) == folder(b)) {
+                if headings {
+                    let name = if folder(&g[0]).is_empty() { "폴더 없음" } else { folder(&g[0]) };
+                    section(dc, &format!("{name} · {}", g.len()), self.left, y, self.width);
+                }
+                y += head_h;
+                for (k, s) in g.iter().enumerate() {
+                    card(y, k, index, s);
+                    index += 1;
+                }
+                y += rows_h(g.len()) + gap;
+            }
+        });
+    }
+
     /// Card `i` of a group starting at `y`: a name, a note on the right and a
     /// second line. Skipped when scrolled out of sight.
     pub(crate) unsafe fn paint_card(&self, dc: HDC, y: i32, i: usize, name: &str, note: &str, line: &str, item: HomeItem) {

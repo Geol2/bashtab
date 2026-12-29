@@ -7,35 +7,48 @@ use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
+use crate::server_groups;
+
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Host {
     pub alias: String,
     pub host: String, // HostName; empty when the alias is the address
     pub user: String,
     pub port: String,
+    pub folder: String, // empty when it is in none
 }
 
 impl Host {
+    pub fn host(&self) -> &str {
+        if self.host.is_empty() { &self.alias } else { &self.host }
+    }
+
     /// "user@address:port", leaving out what the config doesn't say.
     pub fn address(&self) -> String {
-        let host = if self.host.is_empty() { &self.alias } else { &self.host };
+        let host = self.host();
         let user = if self.user.is_empty() { String::new() } else { format!("{}@", self.user) };
         let port = if self.port.is_empty() || self.port == "22" { String::new() } else { format!(":{}", self.port) };
         format!("{user}{host}{port}")
     }
 }
 
-/// Servers named in `dir`/config and the files it includes, in file order.
+/// Servers named in `dir`/config and the files it includes, in file order
+/// within each folder.
 pub fn load(dir: &Path) -> Vec<Host> {
     let mut out = Vec::new();
     read_file(&dir.join("config"), dir, 0, &mut out);
-    out
+    server_groups::arrange(out, |h| &h.folder)
 }
 
 fn read_file(file: &Path, dir: &Path, depth: usize, out: &mut Vec<Host>) {
     let Ok(bytes) = fs::read(file) else { return };
     let mut current: Vec<usize> = Vec::new(); // hosts the lines apply to
+    let mut folder = String::new();
     for line in String::from_utf8_lossy(&bytes).lines() {
+        if let Some(f) = server_groups::heading(line) {
+            folder = f;
+            continue;
+        }
         let Some((key, args)) = directive(line) else { continue };
         match key.as_str() {
             "host" => {
@@ -43,7 +56,7 @@ fn read_file(file: &Path, dir: &Path, depth: usize, out: &mut Vec<Host>) {
                 for alias in args.into_iter().filter(|a| is_name(a)) {
                     let known = out.iter().position(|h| h.alias == alias);
                     current.push(known.unwrap_or_else(|| {
-                        out.push(Host { alias, ..Default::default() });
+                        out.push(Host { alias, folder: folder.clone(), ..Default::default() });
                         out.len() - 1
                     }));
                 }
@@ -149,6 +162,7 @@ pub struct NewHost {
     pub user: String,
     pub port: String,
     pub key: String,
+    pub folder: String,
 }
 
 impl NewHost {
@@ -172,6 +186,7 @@ impl NewHost {
         if !self.port.is_empty() && !(ok(&self.port, "") && self.port.parse::<u16>().is_ok_and(|p| p > 0)) {
             return Err("포트는 1~65535 사이 숫자예요 (비우면 22)".into());
         }
+        server_groups::check(&self.folder)?;
         if !self.key.is_empty() {
             if self.key.contains(['"', '$']) || self.key.contains(char::is_control) {
                 return Err("키 파일 경로에 쓸 수 없는 글자가 있어요".into());
@@ -215,7 +230,8 @@ pub fn add(dir: &Path, new: &NewHost) -> Result<(), String> {
         Err(e) => return Err(failed(e)),
     };
     let gap = if old.is_empty() { "" } else if old.ends_with(b"\n") { "\n" } else { "\n\n" };
-    let mut text = format!("{gap}{}", new.block());
+    let lead = server_groups::lead(&String::from_utf8_lossy(&old), &new.folder);
+    let mut text = format!("{gap}{lead}{}", new.block());
     if old.windows(2).any(|w| w == b"\r\n") {
         text = text.replace('\n', "\r\n");
     }
@@ -252,6 +268,23 @@ mod tests {
         assert_eq!(h.iter().map(|h| h.alias.as_str()).collect::<Vec<_>>(), ["web", "db 1", "bare"]);
         assert_eq!(h[0].address(), "me@10.0.0.1:2222");
         assert_eq!(h[2].address(), "bare");
+        clean(&d);
+    }
+
+    #[test]
+    fn keeps_servers_in_folders() {
+        let d = scratch("folder");
+        fs::write(d.join("config"), "Host a\n# 폴더: 회사\nInclude more\nHost b\n  Port 1\n").unwrap();
+        fs::write(d.join("more"), "Host m\n").unwrap();
+        add(&d, &NewHost { folder: "회사".into(), ..new("c", "c.kr") }).unwrap();
+        add(&d, &NewHost { folder: "집".into(), ..new("h", "h.kr") }).unwrap();
+        add(&d, &new("z", "z.kr")).unwrap();
+        let text = fs::read_to_string(d.join("config")).unwrap();
+        assert!(text.ends_with("Port 1\n\nHost c\n    HostName c.kr\n\n# 폴더: 집\nHost h\n    HostName h.kr\n\n# 폴더:\nHost z\n    HostName z.kr\n"), "{text}");
+        let got: Vec<(String, String)> = load(&d).into_iter().map(|h| (h.alias, h.folder)).collect();
+        let want = [("b", "회사"), ("c", "회사"), ("h", "집"), ("a", ""), ("m", ""), ("z", "")];
+        assert_eq!(got, want.map(|(a, b)| (a.to_string(), b.to_string())));
+        assert!(add(&d, &NewHost { folder: "x\nHost y".into(), ..new("y", "y") }).is_err());
         clean(&d);
     }
 
