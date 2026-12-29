@@ -28,6 +28,7 @@ mod rdp_view;
 mod repos;
 mod repos_view;
 mod server_form;
+mod session;
 mod settings;
 mod smooth;
 mod ssh;
@@ -294,6 +295,7 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
             poll();
             retry_hotkeys();
             update::tick();
+            session::tick();
             return 0;
         }
         WM_ACTIVATE => {
@@ -544,6 +546,7 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
                 focus_active();
                 return 0;
             }
+            session::finish();
             a.closing = true;
             a.tabs.retain(|t| !t.is_home());
             for p in a.tabs.iter_mut().flat_map(|t| t.panes.iter_mut()) {
@@ -556,6 +559,15 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
                 layout();
                 refresh();
             }
+            return 0;
+        }
+        // the shells may be gone before we are, and take their tabs along
+        WM_QUERYENDSESSION => {
+            session::ending(true);
+            return 1;
+        }
+        WM_ENDSESSION => {
+            session::ending(wp != 0);
             return 0;
         }
         WM_DESTROY => {
@@ -610,6 +622,8 @@ fn main() {
             tabs_seen: (0, 0, 0),
             update_check: true,
             update: Default::default(),
+            restore_tabs: true,
+            session: Default::default(),
             status_bar: true,
             stats: Stats::default(),
             term_font: String::new(),
@@ -696,8 +710,7 @@ fn main() {
 
         update::clean_up();
         update_fonts();
-        new_home_tab();
-        ShowWindow(hwnd, SW_SHOW);
+        session::restore();
         SetTimer(hwnd, TIMER_POLL, 100, None);
 
         let mut msg: MSG = zeroed();
