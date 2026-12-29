@@ -10,6 +10,7 @@ use windows_sys::Win32::UI::WindowsAndMessaging::*;
 
 use crate::app::*;
 use crate::commands::*;
+use crate::find_view;
 use crate::paint::*;
 use crate::tabs::*;
 
@@ -351,6 +352,13 @@ pub(crate) fn hit(x: i32, y: i32) -> Hit {
     let a = app();
     if y >= bar_h() {
         if cmds_visible() && inside(&cmds_panel(), x, y) {
+            if !a.find.query.is_empty() && inside(&find_view::clear_rect(), x, y) {
+                return Hit::FindClear;
+            }
+            if find_view::searching() {
+                let shown = inside(&cmds_list(), x, y);
+                return a.find.rows.iter().position(|(r, _)| shown && inside(r, x, y)).map_or(Hit::None, Hit::Found);
+            }
             if inside(&cmd_edit_rect(), x, y) {
                 return Hit::CmdEdit;
             }
@@ -567,6 +575,7 @@ pub(crate) fn layout() {
         a.tabs_seen = seen;
         reveal_tab(a.active);
     }
+    find_view::place();
     let area = term_area();
     unsafe {
         for (i, t) in a.tabs.iter().enumerate() {

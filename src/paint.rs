@@ -11,6 +11,7 @@ use windows_sys::Win32::UI::WindowsAndMessaging::*;
 use crate::app::*;
 use crate::commands::*;
 use crate::drag::*;
+use crate::find_view;
 use crate::github_view;
 use crate::home::*;
 use crate::images_view;
@@ -111,6 +112,7 @@ pub(crate) fn update_fonts() {
             icons_big: make_font(16, 400, a.icon_face),
         };
     }
+    find_view::set_font();
 }
 
 pub(crate) unsafe fn fill(hdc: HDC, r: &RECT, color: u32) {

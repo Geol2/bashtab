@@ -9,6 +9,7 @@ use windows_sys::Win32::Graphics::Gdi::*;
 use windows_sys::Win32::UI::WindowsAndMessaging::*;
 
 use crate::app::*;
+use crate::find_view;
 use crate::layout::*;
 use crate::menu::*;
 use crate::paint::*;
@@ -109,14 +110,14 @@ pub(crate) fn cmds_panel() -> RECT {
 
 pub(crate) fn cmd_edit_rect() -> RECT {
     let p = cmds_panel();
-    let top = p.top + scale(10);
+    let top = p.top + scale(48);
     RECT { left: p.right - scale(12) - scale(52), top, right: p.right - scale(12), bottom: top + scale(26) }
 }
 
-/// The part of the panel below its title, where the commands scroll.
+/// The part of the panel below the search box and the title, where the commands scroll.
 pub(crate) fn cmds_list() -> RECT {
     let p = cmds_panel();
-    RECT { top: (p.top + scale(42)).min(p.bottom), ..p }
+    RECT { top: (p.top + scale(80)).min(p.bottom), ..p }
 }
 
 /// Height of all commands, with the same margin above and below.
@@ -133,7 +134,7 @@ pub(crate) fn cmds_scroll() -> i32 {
 
 pub(crate) fn cmd_row(i: usize) -> RECT {
     let p = cmds_panel();
-    let top = p.top + scale(46) + i as i32 * scale(52) - cmds_scroll();
+    let top = p.top + scale(84) + i as i32 * scale(52) - cmds_scroll();
     RECT { left: p.left + scale(10), top, right: p.right - scale(10), bottom: top + scale(46) }
 }
 
@@ -142,7 +143,12 @@ pub(crate) unsafe fn paint_cmds(dc: HDC) {
     let p = cmds_panel();
     fill(dc, &p, C_BAR);
     fill(dc, &RECT { right: p.left + 1, ..p }, C_SEP);
-    let head = RECT { left: p.left + scale(14), top: p.top + scale(10), right: p.right, bottom: p.top + scale(36) };
+    find_view::paint_box(dc);
+    if find_view::searching() {
+        find_view::paint_results(dc);
+        return;
+    }
+    let head = RECT { left: p.left + scale(14), top: p.top + scale(48), right: p.right, bottom: p.top + scale(74) };
     text(dc, a.fonts.bold, "자주 쓰는 명령", &head, C_TEXT, DT_LEFT | ONE_LINE);
     let er = cmd_edit_rect();
     if a.hover == Hit::CmdEdit {
@@ -151,7 +157,7 @@ pub(crate) unsafe fn paint_cmds(dc: HDC) {
     text(dc, a.fonts.ui, "편집", &er, C_DIM, DT_CENTER | ONE_LINE);
 
     if a.cmds.is_empty() {
-        let r = RECT { top: p.top + scale(46), bottom: p.top + scale(120), ..cmd_row(0) };
+        let r = RECT { top: p.top + scale(84), bottom: p.top + scale(158), ..cmd_row(0) };
         let hint = "'편집'을 눌러\n한 줄에 하나씩 적어 주세요";
         text(dc, a.fonts.small, hint, &r, C_FAINT, DT_CENTER | DT_WORDBREAK | DT_NOPREFIX);
         return;
