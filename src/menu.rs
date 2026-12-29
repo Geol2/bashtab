@@ -10,6 +10,7 @@ use windows_sys::Win32::UI::WindowsAndMessaging::*;
 use crate::app::*;
 use crate::closing::close_panes;
 use crate::folders::*;
+use crate::hiware;
 use crate::layout::*;
 use crate::paint::*;
 use crate::rdp::Mode;
@@ -48,6 +49,8 @@ const MENU_RDP_WINDOW: usize = 34;
 const MENU_RDP_FULL: usize = 35;
 const MENU_RDP_ADMIN: usize = 36;
 const MENU_RDP_ADD: usize = 37;
+pub(crate) const MENU_HIWARE: usize = 38;
+pub(crate) const MENU_HIWARE_PICK: usize = 39;
 pub(crate) const MENU_FONT: usize = 1000; // MENU_FONT + font index
 pub(crate) const MENU_WSL: usize = 100; // MENU_WSL + distro index
 const MENU_GO: usize = 2000; // MENU_GO + index into jump_folders()
@@ -107,6 +110,10 @@ pub(crate) fn show_menu() {
     for (i, d) in a.desktops.iter().enumerate().take(20) {
         items.push((MENU_RDP + i, format!("원격 데스크톱: {}\t{}", d.name, d.address)));
     }
+    if a.hiware.is_some() {
+        items.push((0, String::new()));
+        items.push((MENU_HIWARE, "HIWARE 열기".into()));
+    }
     items.push((0, String::new()));
     items.push((MENU_OPTIONS, "옵션…".into()));
     let r = menu_rect();
@@ -119,6 +126,7 @@ pub(crate) fn show_menu() {
         MENU_HOME => new_home_tab(),
         MENU_OPTIONS => show_options(),
         MENU_GIT => spawn_tab(Profile::GitBash),
+        MENU_HIWARE => hiware::open(),
         c if c >= MENU_RDP => rdp_view::connect(c - MENU_RDP),
         c if c >= MENU_SSH => ssh_view::connect(None, c - MENU_SSH),
         c if c >= MENU_WSL => {

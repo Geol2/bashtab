@@ -39,7 +39,7 @@ struct Entry {
     glyph: &'static str,
     label: &'static str,
     note: String,
-    page: Option<Page>, // None: the home page itself
+    page: Option<Page>, // None: the home page itself, or no page at all
     item: HomeItem,
 }
 
@@ -48,14 +48,18 @@ fn entries() -> Vec<Entry> {
     let count = |n: usize| if n == 0 { String::new() } else { n.to_string() };
     let entry = |glyph, label, note, page, item| Entry { glyph, label, note, page, item };
     let working = if a.converting.is_some() { "작업 중…" } else { "" };
-    vec![
+    let mut list = vec![
         entry("\u{E80F}", "홈", String::new(), None, HomeItem::HomeOpen),
         entry("\u{E968}", "SSH 접속", count(a.hosts.len()), Some(Page::Ssh), HomeItem::SshOpen),
         entry("\u{E8AF}", "원격 데스크톱", count(a.desktops.len()), Some(Page::Rdp), HomeItem::RdpOpen),
         entry("\u{E8B7}", "Git 저장소", count(a.repos.list.len()), Some(Page::Repos), HomeItem::ReposOpen),
         entry("\u{E896}", "GitHub 저장소", String::new(), Some(Page::GitHub), HomeItem::GitHubOpen),
         entry("\u{EB9F}", "이미지 변환", working.into(), Some(Page::Images), HomeItem::ImagesOpen),
-    ]
+    ];
+    if a.hiware.is_some() {
+        list.push(entry("\u{E8A7}", "HIWARE 열기", String::new(), None, HomeItem::Hiware));
+    }
+    list
 }
 
 /// Paint the menu and the empty page beside it. Its entries are the first in
@@ -85,7 +89,7 @@ pub(crate) unsafe fn paint_nav(dc: HDC, body: &RECT) -> RECT {
     let current = a.tabs.get(a.active).and_then(|t| t.list).map(|(p, _)| p);
     for (i, e) in list.into_iter().enumerate() {
         let r = row(top + i as i32 * step);
-        let on = e.page == current;
+        let on = e.page == current && !matches!(e.item, HomeItem::Hiware);
         let hovered = a.hover == Hit::Home(a.home_items.len());
         if on || hovered {
             panel(dc, &r, scale(9), if on { C_SELECTED } else { C_SURFACE });
