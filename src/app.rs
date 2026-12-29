@@ -12,12 +12,13 @@ use crate::drag::*;
 use crate::github_view;
 use crate::rdp::Desktop;
 use crate::repos_view;
+use crate::session::Session;
 use crate::ssh::Host;
 use crate::status::*;
 use crate::tabs::*;
 use crate::update;
 
-#[derive(Clone, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub(crate) enum Profile {
     GitBash,
     Wsl(String), // distribution name
@@ -151,6 +152,8 @@ pub(crate) struct App {
     pub(crate) tabs_seen: (usize, usize, i32), // active tab, tab count and width layout() last scrolled for
     pub(crate) update_check: bool, // look for new versions; off only by hand in settings.ini
     pub(crate) update: update::Update,
+    pub(crate) restore_tabs: bool, // open the last tabs at the start; off only by hand in settings.ini
+    pub(crate) session: Session,
     pub(crate) status_bar: bool, // thin bar at the bottom with CPU, memory, disk, clock
     pub(crate) stats: Stats,
     pub(crate) term_font: String, // passed to mintty as Font=; empty = mintty's own setting

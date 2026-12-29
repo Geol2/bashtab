@@ -24,6 +24,7 @@ use crate::github_view;
 use crate::layout::*;
 use crate::list_page::Page;
 use crate::paint::*;
+use crate::session;
 use crate::status::*;
 use crate::win::*;
 use crate::wsl::*;
@@ -40,6 +41,7 @@ pub(crate) struct Pane {
     // msys signals don't reach. Null if the job could not be set up.
     job: HANDLE,
     pub(crate) title: String,
+    pub(crate) cwd: Option<String>, // folder the shell was last seen in; None = where it starts
     started: Instant,
 }
 
@@ -164,7 +166,7 @@ pub(crate) fn start_term_with(slot: Option<usize>, profile: Profile, cwd: Option
 }
 
 /// Launch mintty for `profile`; its window is adopted later by poll().
-fn spawn_pane(profile: Profile, cwd: Option<&str>, extra: &[(&str, &str)]) -> Option<Pane> {
+pub(crate) fn spawn_pane(profile: Profile, cwd: Option<&str>, extra: &[(&str, &str)]) -> Option<Pane> {
     if let Profile::Wsl(distro) = &profile {
         ensure_wsl_access(distro);
     }
@@ -203,7 +205,8 @@ fn spawn_pane(profile: Profile, cwd: Option<&str>, extra: &[(&str, &str)]) -> Op
             let dir = cwd.map(|c| c.replace('\\', "/")).unwrap_or_else(|| "~".into());
             cmd.current_dir(&a.home)
                 .args(["-h", "error", &a.wsl, "-d", distro, "--cd"])
-                .raw_arg(format!("\"{dir}\""));
+                .raw_arg(format!("\"{dir}\""))
+                .env("MSYS_NO_PATHCONV", "1"); // a Linux folder is not one under Git's root
         }
         Profile::Ssh(host) | Profile::Sftp(host) => {
             let sftp = matches!(profile, Profile::Sftp(_));
@@ -234,7 +237,7 @@ fn spawn_pane(profile: Profile, cwd: Option<&str>, extra: &[(&str, &str)]) -> Op
             };
             resume_process(child.id());
             dlog(&format!("spawned pid {} ({}) cwd={cwd:?} job={}", child.id(), profile.label(), !job.is_null()));
-            Some(Pane { title: profile.title(), profile, child, hwnd: null_mut(), job, started: Instant::now() })
+            Some(Pane { title: profile.title(), cwd: cwd.map(String::from), profile, child, hwnd: null_mut(), job, started: Instant::now() })
         }
         Err(e) => {
             message_box(&format!("mintty 실행 실패: {e}"));
@@ -289,7 +292,36 @@ fn fresh_env() -> Option<Vec<(String, String)>> {
     }
 }
 
-/// Folder a pane's shell is in, from its title (Git Bash shows `\w`).
+/// Folder for `wsl --cd` from a title like "me@pc: ~/work", which Ubuntu's and
+/// Debian's bash show. None for other titles, and for those of another
+/// computer (ssh inside WSL).
+fn wsl_dir(title: &str, pc: &str) -> Option<String> {
+    let (who, dir) = title.trim().split_once(": ")?;
+    let (user, host) = who.split_once('@')?;
+    if pc.is_empty() || user.contains([' ', '/']) || !host.to_lowercase().starts_with(&pc.to_lowercase()) {
+        return None;
+    }
+    if dir.contains('"') {
+        return None; // ends the quotes around it
+    }
+    if let Some(rest) = dir.strip_prefix("~/") {
+        let home = if user == "root" { "/root".into() } else { format!("/home/{user}") };
+        return Some(format!("{home}/{rest}"));
+    }
+    (dir == "~" || dir.starts_with('/')).then(|| dir.to_string())
+}
+
+/// Folder a pane's shell is in, if its title says so. Programs change the
+/// title while they run.
+fn title_dir(p: &Pane) -> Option<String> {
+    match p.profile {
+        Profile::GitBash => pane_cwd(p),
+        Profile::Wsl(_) => wsl_dir(&p.title, &std::env::var("COMPUTERNAME").unwrap_or_default()),
+        Profile::Ssh(_) | Profile::Sftp(_) => None,
+    }
+}
+
+/// Folder a Git Bash pane is in, from its title (it shows `\w`).
 fn pane_cwd(p: &Pane) -> Option<String> {
     if p.profile != Profile::GitBash {
         return None;
@@ -573,6 +605,7 @@ fn remove_tab(i: usize) {
     let a = app();
     a.tabs.remove(i);
     if a.tabs.is_empty() {
+        session::finish();
         unsafe { DestroyWindow(a.main) };
         return;
     }
@@ -602,6 +635,7 @@ pub(crate) fn poll() {
                 adopt(h);
                 p.hwnd = h;
                 p.title = window_title(h);
+                p.cwd = title_dir(p).or(p.cwd.take());
                 relayout = true;
                 changed = true;
             } else if p.started.elapsed().as_secs() > 60 {
@@ -611,6 +645,7 @@ pub(crate) fn poll() {
             let title = window_title(p.hwnd);
             if title != p.title {
                 p.title = title;
+                p.cwd = title_dir(p).or(p.cwd.take());
                 changed = true;
             }
         }
@@ -649,6 +684,7 @@ pub(crate) fn poll() {
     }
 
     if a.tabs.is_empty() {
+        session::finish();
         unsafe { DestroyWindow(a.main) };
         return;
     }
@@ -675,6 +711,18 @@ pub(crate) fn poll() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn wsl_folder_from_title() {
+        let dir = |t| wsl_dir(t, "MY-PC");
+        assert_eq!(dir("me@my-pc: ~").as_deref(), Some("~"));
+        assert_eq!(dir("me@my-pc: ~/a b").as_deref(), Some("/home/me/a b"));
+        assert_eq!(dir("root@MY-PC: ~/x").as_deref(), Some("/root/x"));
+        assert_eq!(dir("me@my-pc: /mnt/d/work").as_deref(), Some("/mnt/d/work"));
+        assert_eq!(dir("me@server: /srv"), None);
+        assert_eq!(dir("Ubuntu"), None);
+        assert_eq!(dir("vim: a@b"), None);
+    }
 
     #[test]
     fn active_tab_follows_a_move() {
