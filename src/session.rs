@@ -67,6 +67,7 @@ fn format(s: &Saved) -> String {
                 Profile::GitBash => ("bash", ""),
                 Profile::Wsl(d) => ("wsl", d.as_str()),
                 Profile::Ssh(h) => ("ssh", h.as_str()),
+                Profile::Sftp(h) => ("sftp", h.as_str()),
             };
             // a Linux folder can have a line break in its name
             let cwd = cwd.as_deref().filter(|c| !c.contains(char::is_control)).unwrap_or("");
@@ -109,6 +110,7 @@ fn parse(text: &str) -> Saved {
                     Some(&"bash") => Profile::GitBash,
                     Some(&"wsl") if !name.is_empty() => Profile::Wsl(name),
                     Some(&"ssh") if !name.is_empty() => Profile::Ssh(name),
+                    Some(&"sftp") if !name.is_empty() => Profile::Sftp(name),
                     _ => continue,
                 };
                 let cwd = f.get(3).filter(|c| !c.is_empty()).map(|c| c.to_string());
@@ -262,6 +264,7 @@ mod tests {
                         (Profile::GitBash, None),
                         (Profile::Wsl("Ubuntu-24.04".into()), Some("/home/me/x".into())),
                         (Profile::Ssh("web".into()), None),
+                        (Profile::Sftp("web".into()), None),
                     ],
                     ..Default::default()
                 },

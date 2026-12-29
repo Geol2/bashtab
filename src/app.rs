@@ -23,14 +23,28 @@ pub(crate) enum Profile {
     GitBash,
     Wsl(String), // distribution name
     Ssh(String), // Host in ~/.ssh/config
+    Sftp(String), // the same, to copy files
 }
 
 impl Profile {
     pub(crate) fn label(&self) -> &str {
         match self {
             Profile::GitBash => "Git Bash",
-            Profile::Wsl(d) | Profile::Ssh(d) => d,
+            Profile::Wsl(d) | Profile::Ssh(d) | Profile::Sftp(d) => d,
         }
+    }
+
+    /// What the tab is called until the program in it says otherwise.
+    pub(crate) fn title(&self) -> String {
+        match self {
+            Profile::Sftp(d) => format!("SFTP: {d}"),
+            _ => self.label().to_string(),
+        }
+    }
+
+    /// On another computer, so the folders of this one mean nothing there.
+    pub(crate) fn is_remote(&self) -> bool {
+        matches!(self, Profile::Ssh(_) | Profile::Sftp(_))
     }
 }
 

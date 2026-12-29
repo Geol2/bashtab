@@ -28,6 +28,7 @@ mod rdp_view;
 mod repos;
 mod repos_view;
 mod server_form;
+mod server_groups;
 mod session;
 mod settings;
 mod smooth;
@@ -439,6 +440,8 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
                 Hit::Home(i) => {
                     if let Some((_, item @ (HomeItem::Fav(_) | HomeItem::Recent(_) | HomeItem::Repo(_)))) = a.home_items.get(i).cloned() {
                         folder_menu(item);
+                    } else if let Some((_, item @ (HomeItem::Ssh(_) | HomeItem::Rdp(_)))) = a.home_items.get(i).cloned() {
+                        server_menu(item);
                     }
                 }
                 _ => {}
