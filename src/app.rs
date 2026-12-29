@@ -9,6 +9,7 @@ use windows_sys::Win32::Graphics::Gdi::*;
 
 use crate::convert_ui::*;
 use crate::drag::*;
+use crate::find_view;
 use crate::github_view;
 use crate::rdp::Desktop;
 use crate::repos_view;
@@ -66,6 +67,8 @@ pub(crate) enum Hit {
     Sash(Sash),  // border between panes, dragged to resize them
     Cmd(usize),  // index into App::cmds
     CmdEdit,
+    Found(usize), // index into App::find.rows
+    FindClear,
 }
 
 /// A draggable border: between columns `k` and `k+1`, or between the two
@@ -142,6 +145,7 @@ pub(crate) struct App {
     pub(crate) cmds_mtime: Option<std::time::SystemTime>,
     pub(crate) cmds_open: bool, // panel shown beside terminal tabs
     pub(crate) cmds_scroll: i32, // may be past the end; read it with cmds_scroll()
+    pub(crate) find: find_view::Find,
     pub(crate) wheel_rest: i32, // wheel movement too small to scroll a pixel yet
     // Git Bash panes switch their console to code page 65001, so Windows
     // programs (java, …) that print UTF-8 show up right instead of being read

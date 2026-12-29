@@ -11,6 +11,8 @@ mod commands;
 mod convert;
 mod convert_ui;
 mod drag;
+mod find;
+mod find_view;
 mod folders;
 mod git_setup;
 mod github;
@@ -94,8 +96,13 @@ const HK_TAB: i32 = 10; // HK_TAB + 1..=9
 fn on_wheel(delta: i32, x: i32, y: i32) -> bool {
     let a = app();
     if cmds_visible() && inside(&cmds_panel(), x, y) {
-        a.cmds_scroll = cmds_scroll() - wheel_px(&mut a.wheel_rest, delta, scale(104));
-        a.cmds_scroll = cmds_scroll();
+        let px = wheel_px(&mut a.wheel_rest, delta, scale(104));
+        if find_view::searching() {
+            find_view::wheel(px);
+        } else {
+            a.cmds_scroll = cmds_scroll() - px;
+            a.cmds_scroll = cmds_scroll();
+        }
         a.hover = hit(x, y);
         refresh();
         return true;
@@ -337,7 +344,7 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
                 sash_cursor(s);
                 return 1;
             }
-            if matches!(h, Hit::Home(_) | Hit::Cmd(_) | Hit::CmdEdit) {
+            if matches!(h, Hit::Home(_) | Hit::Cmd(_) | Hit::CmdEdit | Hit::Found(_) | Hit::FindClear) {
                 SetCursor(LoadCursorW(null_mut(), IDC_HAND));
                 return 1;
             }
@@ -425,6 +432,8 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
                     Hit::Home(i) => home_click(i),
                     Hit::Cmd(i) => run_command(i, true),
                     Hit::CmdEdit => edit_commands(),
+                    Hit::Found(i) => find_view::click(i),
+                    Hit::FindClear => find_view::clear(),
                     _ => {}
                 }
             }
@@ -455,6 +464,8 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
             }
             return 0;
         }
+        WM_COMMAND if find_view::command(lp as HWND, (wp >> 16) as u32 & 0xffff) => return 0,
+        WM_CTLCOLOREDIT => return find_view::color(wp as HDC),
         WM_DROPFILES => {
             let drop = wp as HDROP;
             let n = DragQueryFileW(drop, u32::MAX, null_mut(), 0);
@@ -618,6 +629,7 @@ fn main() {
             cmds_mtime: None,
             cmds_open: true,
             cmds_scroll: 0,
+            find: Default::default(),
             wheel_rest: 0,
             utf8_console: false,
             tabs_multi: false,
@@ -713,12 +725,13 @@ fn main() {
 
         update::clean_up();
         update_fonts();
+        find_view::create();
         session::restore();
         SetTimer(hwnd, TIMER_POLL, 100, None);
 
         let mut msg: MSG = zeroed();
         while GetMessageW(&mut msg, null_mut(), 0, 0) > 0 {
-            if server_form::handles(&msg) {
+            if server_form::handles(&msg) || find_view::handles(&msg) {
                 continue;
             }
             TranslateMessage(&msg);
