@@ -1,5 +1,6 @@
 //! session.txt: the open tabs, their folders and the window's place, written
-//! while bashtab runs and opened again at the next start.
+//! while bashtab runs and opened again at the next start. A command that ran
+//! in Git Bash is typed at the prompt again, for the user to press Enter.
 
 use std::fs::{File, OpenOptions};
 use std::mem::{size_of, zeroed};
@@ -44,7 +45,14 @@ struct SavedTab {
     focus: usize,
     xs: Vec<f32>,
     ys: Vec<f32>,
-    panes: Vec<(Profile, Option<String>)>,
+    panes: Vec<SavedPane>,
+}
+
+#[derive(Debug, PartialEq)]
+struct SavedPane {
+    profile: Profile,
+    cwd: Option<String>,
+    command: Option<String>, // was running in it
 }
 
 fn session_file() -> PathBuf {
@@ -62,7 +70,7 @@ fn format(s: &Saved) -> String {
     let list = |v: &[f32]| v.iter().map(f32::to_string).collect::<Vec<_>>().join(",");
     for t in &s.tabs {
         out += &format!("tab\t{}\t{}\t{}\t{}\n", t.pinned as i32, t.focus, list(&t.xs), list(&t.ys));
-        for (profile, cwd) in &t.panes {
+        for SavedPane { profile, cwd, command } in &t.panes {
             let (kind, name) = match profile {
                 Profile::GitBash => ("bash", ""),
                 Profile::Wsl(d) => ("wsl", d.as_str()),
@@ -70,8 +78,8 @@ fn format(s: &Saved) -> String {
                 Profile::Sftp(h) => ("sftp", h.as_str()),
             };
             // a Linux folder can have a line break in its name
-            let cwd = cwd.as_deref().filter(|c| !c.contains(char::is_control)).unwrap_or("");
-            out += &format!("pane\t{kind}\t{name}\t{cwd}\n");
+            let one_line = |s: &Option<String>| s.clone().filter(|s| !s.contains(char::is_control)).unwrap_or_default();
+            out += &format!("pane\t{kind}\t{name}\t{}\t{}\n", one_line(cwd), one_line(command));
         }
     }
     out
@@ -113,9 +121,10 @@ fn parse(text: &str) -> Saved {
                     Some(&"sftp") if !name.is_empty() => Profile::Sftp(name),
                     _ => continue,
                 };
-                let cwd = f.get(3).filter(|c| !c.is_empty()).map(|c| c.to_string());
+                let text = |i: usize| f.get(i).filter(|c| !c.is_empty()).map(|c| c.to_string());
+                let pane = SavedPane { profile, cwd: text(3), command: text(4).filter(|c| !c.contains(char::is_control)) };
                 if let Some(t) = s.tabs.last_mut().filter(|t| t.panes.len() < MAX_PANES) {
-                    t.panes.push((profile, cwd));
+                    t.panes.push(pane);
                 }
             }
             _ => {}
@@ -141,7 +150,7 @@ fn current() -> Saved {
         focus: t.focus,
         xs: t.xs.clone(),
         ys: t.ys.clone(),
-        panes: t.panes.iter().map(|p| (p.profile.clone(), p.cwd.clone())).collect(),
+        panes: t.panes.iter().map(|p| SavedPane { profile: p.profile.clone(), cwd: p.cwd.clone(), command: p.command() }).collect(),
     };
     Saved { place, active: a.active, tabs: a.tabs.iter().map(tab).collect() }
 }
@@ -197,19 +206,20 @@ pub(crate) fn restore() {
     a.session.lock = lock.ok();
     let mut saved = Saved::default();
     if a.session.lock.is_some() {
+        let _ = std::fs::remove_dir_all(run_dir()); // left by a bashtab that was killed
         saved = parse(&std::fs::read_to_string(session_file()).unwrap_or_default());
     }
     if a.restore_tabs {
         for (i, t) in saved.tabs.into_iter().enumerate() {
             let was_home = t.panes.is_empty();
             let mut panes = Vec::new();
-            for (profile, cwd) in t.panes {
+            for SavedPane { profile, cwd, command } in t.panes {
                 // a distribution that is gone, a folder that is gone
                 if matches!(&profile, Profile::Wsl(d) if !a.distros.contains(d)) {
                     continue;
                 }
                 let cwd = cwd.filter(|c| c == "~" || c.starts_with('/') || Path::new(c).is_dir());
-                panes.extend(spawn_pane(profile, cwd.as_deref(), &[]));
+                panes.extend(spawn_pane(profile, cwd.as_deref(), &[], command.as_deref()));
             }
             if panes.is_empty() && !was_home {
                 continue;
@@ -248,23 +258,27 @@ pub(crate) fn restore() {
 mod tests {
     use super::*;
 
+    fn pane(profile: Profile, cwd: Option<&str>, command: Option<&str>) -> SavedPane {
+        SavedPane { profile, cwd: cwd.map(String::from), command: command.map(String::from) }
+    }
+
     #[test]
     fn what_is_saved_comes_back() {
         let s = Saved {
             place: Some(Place { rect: (-1200, 30, -100, 750), maximized: true }),
             active: 2,
             tabs: vec![
-                SavedTab { pinned: true, panes: vec![(Profile::GitBash, Some(r"D:\내 작업\a b".into()))], ..Default::default() },
+                SavedTab { pinned: true, panes: vec![pane(Profile::GitBash, Some(r"D:\내 작업\a b"), Some("npm run dev -- --port=3000"))], ..Default::default() },
                 SavedTab::default(),
                 SavedTab {
                     focus: 2,
                     xs: vec![0.3],
                     ys: vec![0.5, 0.61],
                     panes: vec![
-                        (Profile::GitBash, None),
-                        (Profile::Wsl("Ubuntu-24.04".into()), Some("/home/me/x".into())),
-                        (Profile::Ssh("web".into()), None),
-                        (Profile::Sftp("web".into()), None),
+                        pane(Profile::GitBash, None, None),
+                        pane(Profile::Wsl("Ubuntu-24.04".into()), Some("/home/me/x"), None),
+                        pane(Profile::Ssh("web".into()), None, None),
+                        pane(Profile::Sftp("web".into()), None, None),
                     ],
                     ..Default::default()
                 },
@@ -277,7 +291,7 @@ mod tests {
     fn broken_lines_are_skipped() {
         assert_eq!(parse(""), Saved::default());
         let s = parse("pane\tbash\t\t\nwindow\t5\t5\t1\t1\t0\nactive\tx\nwhat\ntab\npane\tzsh\npane\twsl\npane\tbash\ntab\t1\t9\t0.7,0.2\tNaN");
-        let first = SavedTab { panes: vec![(Profile::GitBash, None)], ..Default::default() };
+        let first = SavedTab { panes: vec![pane(Profile::GitBash, None, None)], ..Default::default() };
         assert_eq!(s, Saved { tabs: vec![first, SavedTab { pinned: true, focus: 9, ..Default::default() }], ..Default::default() });
     }
 }

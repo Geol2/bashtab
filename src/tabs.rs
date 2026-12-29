@@ -3,9 +3,10 @@
 use std::mem::{size_of, zeroed};
 use std::os::windows::io::AsRawHandle;
 use std::os::windows::process::CommandExt;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::{Child, Command};
 use std::ptr::{null, null_mut};
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::Instant;
 
 use windows_sys::Win32::Foundation::*;
@@ -42,6 +43,8 @@ pub(crate) struct Pane {
     job: HANDLE,
     pub(crate) title: String,
     pub(crate) cwd: Option<String>, // folder the shell was last seen in; None = where it starts
+    run_file: Option<PathBuf>, // where fast-rc.sh keeps the command that runs
+    to_type: Option<String>, // for the first prompt
     started: Instant,
 }
 
@@ -53,6 +56,11 @@ impl Pane {
         } else {
             let _ = self.child.kill();
         }
+    }
+    /// Command that runs in the shell, or that waits at its first prompt.
+    pub(crate) fn command(&self) -> Option<String> {
+        let text = std::fs::read_to_string(self.run_file.as_ref()?).ok()?;
+        (!text.is_empty()).then_some(text)
     }
     /// Tell mintty to close; it hangs up bash. See closing.rs for asking first.
     pub(crate) fn close(&mut self) {
@@ -66,6 +74,9 @@ impl Pane {
 
 impl Drop for Pane {
     fn drop(&mut self) {
+        if let Some(f) = &self.run_file {
+            let _ = std::fs::remove_file(f);
+        }
         if !self.job.is_null() {
             unsafe { CloseHandle(self.job) };
         }
@@ -146,7 +157,7 @@ pub(crate) fn start_term(slot: Option<usize>, profile: Profile, cwd: Option<&str
 
 /// start_term with more environment variables; false if it didn't start.
 pub(crate) fn start_term_with(slot: Option<usize>, profile: Profile, cwd: Option<&str>, env: &[(&str, &str)]) -> bool {
-    let Some(pane) = spawn_pane(profile, cwd, env) else { return false };
+    let Some(pane) = spawn_pane(profile, cwd, env, None) else { return false };
     let a = app();
     let mut tab = Tab { panes: vec![pane], ..Tab::home() };
     match slot.filter(|&i| a.tabs.get(i).is_some_and(Tab::is_home)) {
@@ -165,8 +176,14 @@ pub(crate) fn start_term_with(slot: Option<usize>, profile: Profile, cwd: Option
     true
 }
 
+/// Folder with the run_file of every pane.
+pub(crate) fn run_dir() -> PathBuf {
+    app().data_dir.join("run")
+}
+
 /// Launch mintty for `profile`; its window is adopted later by poll().
-pub(crate) fn spawn_pane(profile: Profile, cwd: Option<&str>, extra: &[(&str, &str)]) -> Option<Pane> {
+/// `typed` waits at the first prompt of Git Bash, without Enter.
+pub(crate) fn spawn_pane(profile: Profile, cwd: Option<&str>, extra: &[(&str, &str)], typed: Option<&str>) -> Option<Pane> {
     if let Profile::Wsl(distro) = &profile {
         ensure_wsl_access(distro);
     }
@@ -187,8 +204,15 @@ pub(crate) fn spawn_pane(profile: Profile, cwd: Option<&str>, extra: &[(&str, &s
     if !a.term_font.is_empty() {
         cmd.args(["-o", &format!("Font={}", a.term_font), "-o", &format!("FontHeight={}", a.term_size)]);
     }
+    let mut run_file = None;
     match &profile {
         Profile::GitBash => {
+            static COUNT: AtomicU32 = AtomicU32::new(0);
+            let file = run_dir().join(format!("{}-{}", std::process::id(), COUNT.fetch_add(1, Ordering::Relaxed)));
+            let _ = std::fs::create_dir_all(run_dir());
+            let _ = std::fs::write(&file, typed.unwrap_or(""));
+            cmd.env("BASHTAB_RUN", file.to_string_lossy().replace('\\', "/"));
+            run_file = Some(file);
             cmd.current_dir(cwd.unwrap_or(&a.home))
                 .args(["/usr/bin/bash", "--noprofile", "--rcfile", &a.rc, "-i"])
                 .env("MSYSTEM", "MINGW64")
@@ -237,7 +261,7 @@ pub(crate) fn spawn_pane(profile: Profile, cwd: Option<&str>, extra: &[(&str, &s
             };
             resume_process(child.id());
             dlog(&format!("spawned pid {} ({}) cwd={cwd:?} job={}", child.id(), profile.label(), !job.is_null()));
-            Some(Pane { title: profile.title(), cwd: cwd.map(String::from), profile, child, hwnd: null_mut(), job, started: Instant::now() })
+            Some(Pane { title: profile.title(), cwd: cwd.map(String::from), to_type: run_file.as_ref().and(typed).map(String::from), run_file, profile, child, hwnd: null_mut(), job, started: Instant::now() })
         }
         Err(e) => {
             message_box(&format!("mintty 실행 실패: {e}"));
@@ -365,7 +389,7 @@ pub(crate) fn split_tab(i: usize, n: usize) {
         return;
     }
     while t.panes.len() < n {
-        let Some(p) = spawn_pane(profile.clone(), cwd.as_deref(), &[]) else { break };
+        let Some(p) = spawn_pane(profile.clone(), cwd.as_deref(), &[], None) else { break };
         t.panes.push(p);
         t.focus = t.panes.len() - 1;
     }
@@ -527,8 +551,11 @@ pub(crate) fn type_in_tab(i: usize, text: &str, run: bool) {
     if hwnd.is_null() {
         return;
     }
-    let line = format!("\x05\x15{text}{}", if run { "\r" } else { "" });
-    for c in line.encode_utf16() {
+    type_into(hwnd, &format!("\x05\x15{text}{}", if run { "\r" } else { "" }));
+}
+
+fn type_into(hwnd: HWND, text: &str) {
+    for c in text.encode_utf16() {
         unsafe { PostMessageW(hwnd, WM_CHAR, c as WPARAM, 0) };
     }
 }
@@ -594,7 +621,7 @@ pub(crate) fn restart_tab(i: usize) {
     let Some(old) = t.panes.get_mut(j) else { return };
     let profile = old.profile.clone();
     old.kill_tree();
-    if let Some(p) = spawn_pane(profile, None, &[]) {
+    if let Some(p) = spawn_pane(profile, None, &[], None) {
         t.panes[j] = p;
     }
     layout();
@@ -648,6 +675,10 @@ pub(crate) fn poll() {
                 p.cwd = title_dir(p).or(p.cwd.take());
                 changed = true;
             }
+        }
+        // the prompt sets the title; ~/.bashrc may have one that doesn't
+        if p.to_type.is_some() && !p.hwnd.is_null() && (title_dir(p).is_some() || p.started.elapsed().as_secs() >= 10) {
+            type_into(p.hwnd, &p.to_type.take().unwrap_or_default());
         }
     }
     if track_pane_focus() {

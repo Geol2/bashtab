@@ -67,5 +67,33 @@ __gbt_git_completion() {
 # user's own config
 [[ -f ~/.bashrc ]] && . ~/.bashrc
 
+# The command that runs, kept in a file for bashtab: when it opens this tab
+# again, it types the command there. After ~/.bashrc, which may set PS0.
+__GBT_RUN=$BASHTAB_RUN
+unset BASHTAB_RUN
+__gbt_running() {
+  local HISTTIMEFORMAT= cmd
+  local secret='pass|pwd|token|secret|api.?key|access.?key|credential|bearer|authorization|://[^/ ]*:[^/ ]*@|mysql.* -p|curl.* (-u|--user)'
+  : > "$__GBT_RUN"
+  [[ -o history ]] || return
+  cmd=$(history 1)
+  # "  12  ls": two spaces, and one more hides the command
+  [[ $cmd =~ ^\ *[0-9]+[\ *]\ ([^\ ].*)$ ]] || return
+  cmd=${BASH_REMATCH[1]}
+  shopt -s nocasematch
+  [[ $cmd == *[[:cntrl:]]* || $cmd =~ $secret ]] || printf '%s' "$cmd" > "$__GBT_RUN"
+}
+__gbt_ran() {
+  local status=$?
+  # what bashtab typed at the first prompt stays until something runs
+  [[ -n $__GBT_READY && -s $__GBT_RUN ]] && : > "$__GBT_RUN"
+  __GBT_READY=1
+  return $status
+}
+if [[ -n $__GBT_RUN ]]; then
+  PS0='$(__gbt_running 2> /dev/null)'$PS0
+  PROMPT_COMMAND="__gbt_ran${PROMPT_COMMAND:+; $PROMPT_COMMAND}"
+fi
+
 # a tab opened to sign in to GitHub or to clone does that first
 if [[ -n $BASHTAB_GITHUB ]]; then . "$BASHTAB_GITHUB_SH"; fi
