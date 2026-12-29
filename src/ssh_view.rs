@@ -42,6 +42,11 @@ pub(crate) fn connect(slot: Option<usize>, i: usize) {
     }
 }
 
+/// Send and receive files; they arrive in the Downloads folder.
+pub(crate) fn sftp(slot: Option<usize>, alias: &str) {
+    start_term(slot, Profile::Sftp(alias.into()), None);
+}
+
 pub(crate) fn edit_config() {
     let _ = Command::new("notepad.exe").arg(ssh_dir().join("config")).spawn();
 }
@@ -54,15 +59,13 @@ pub(crate) unsafe fn paint(dc: HDC, body: &RECT) {
     if n > 0 {
         buttons.insert(0, ("설정 파일 열기", Some(HomeItem::SshEdit)));
     }
-    let hint = "클릭하면 접속해요 · 목록은 ~/.ssh/config에서 읽고, 비밀번호는 저장하지 않아요";
+    let hint = "클릭하면 접속해요 · 우클릭: SFTP, 원격 데스크톱 · 목록은 ~/.ssh/config에서 읽고, 비밀번호는 저장하지 않아요";
     let f = paint_frame(dc, body, &title, hint, &buttons);
     if n == 0 {
         f.paint_empty(dc, "등록한 서버가 없어요. '+ 서버 추가'를 눌러 주세요");
         return;
     }
-    f.paint_list(dc, rows_h(n) + scale(14), |y| {
-        for (i, h) in a.hosts.iter().enumerate() {
-            f.paint_card(dc, y, i, &h.alias, "", &h.address(), HomeItem::Ssh(i));
-        }
+    f.paint_folders(dc, &a.hosts, |h| &h.folder, |y, k, i, h| {
+        f.paint_card(dc, y, k, &h.alias, "", &h.address(), HomeItem::Ssh(i));
     });
 }

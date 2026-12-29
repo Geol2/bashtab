@@ -181,7 +181,7 @@ fn spawn_pane(profile: Profile, cwd: Option<&str>, extra: &[(&str, &str)]) -> Op
     cmd.envs(extra.iter().copied());
     cmd.args(["--nodaemon", "-w", "hide", "-B", "void", "-o", "SwitchShortcuts=no", "-o", "CtrlShiftShortcuts=yes"])
         .args(["-o", "ConfirmExit=no"]) // closing.rs asks, once for all windows
-        .args(["-t", profile.label()]);
+        .args(["-t", &profile.title()]);
     if !a.term_font.is_empty() {
         cmd.args(["-o", &format!("Font={}", a.term_font), "-o", &format!("FontHeight={}", a.term_size)]);
     }
@@ -205,9 +205,16 @@ fn spawn_pane(profile: Profile, cwd: Option<&str>, extra: &[(&str, &str)]) -> Op
                 .args(["-h", "error", &a.wsl, "-d", distro, "--cd"])
                 .raw_arg(format!("\"{dir}\""));
         }
-        Profile::Ssh(host) => {
+        Profile::Ssh(host) | Profile::Sftp(host) => {
+            let sftp = matches!(profile, Profile::Sftp(_));
+            let downloads = std::path::Path::new(&a.home).join("Downloads");
+            if sftp {
+                cmd.env("BASHTAB_SFTP", "1");
+            } else {
+                cmd.env_remove("BASHTAB_SFTP");
+            }
             // the name goes through the environment, where nothing expands it
-            cmd.current_dir(&a.home)
+            cmd.current_dir(if sftp && downloads.is_dir() { downloads } else { a.home.clone().into() })
                 .args(["/usr/bin/bash", "--noprofile", "--norc", &a.ssh_script])
                 .env_remove("BASH_ENV")
                 .env("MSYSTEM", "MINGW64")
@@ -227,7 +234,7 @@ fn spawn_pane(profile: Profile, cwd: Option<&str>, extra: &[(&str, &str)]) -> Op
             };
             resume_process(child.id());
             dlog(&format!("spawned pid {} ({}) cwd={cwd:?} job={}", child.id(), profile.label(), !job.is_null()));
-            Some(Pane { title: profile.label().to_string(), profile, child, hwnd: null_mut(), job, started: Instant::now() })
+            Some(Pane { title: profile.title(), profile, child, hwnd: null_mut(), job, started: Instant::now() })
         }
         Err(e) => {
             message_box(&format!("mintty 실행 실패: {e}"));
@@ -475,7 +482,7 @@ pub(crate) fn cd_in_tab(i: usize, path: &str) {
             let rest = path[2..].replace('\\', "/");
             format!("/mnt/{}{}", (b[0] as char).to_ascii_lowercase(), rest.trim_end_matches('/'))
         }
-        Some(Profile::Ssh(_)) | None => return,
+        Some(Profile::Ssh(_) | Profile::Sftp(_)) | None => return,
     };
     type_in_tab(i, &format!("cd '{}'", dir.replace('\'', r"'\''")), true);
 }

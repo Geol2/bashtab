@@ -205,7 +205,7 @@ pub(crate) fn profile_color(p: Option<&Profile>) -> u32 {
     match p {
         Some(Profile::GitBash) => C_ACCENT,
         Some(Profile::Wsl(_)) => C_WSL,
-        Some(Profile::Ssh(_)) => C_SSH,
+        Some(Profile::Ssh(_) | Profile::Sftp(_)) => C_SSH,
         None => C_FAINT,
     }
 }

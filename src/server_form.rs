@@ -26,6 +26,7 @@ use crate::win::*;
 const W: i32 = 440;
 const ID_BROWSE: i32 = 10;
 const KEY_FILE: usize = 4;
+const FOLDER: (&str, &str) = ("폴더 (목록에서 묶을 이름)", "예: 회사/ERP (비워도 돼요)");
 
 #[derive(Clone, Copy, PartialEq)]
 pub(crate) enum Kind {
@@ -34,17 +35,19 @@ pub(crate) enum Kind {
 }
 
 /// Label and example of each field.
-const SSH_FIELDS: [(&str, &str); 5] = [
+const SSH_FIELDS: [(&str, &str); 6] = [
     ("이름 (목록에 보일 이름)", "예: 개발서버"),
     ("주소", "예: 192.168.0.10"),
     ("사용자", "예: ubuntu (비우면 Windows 사용자 이름)"),
     ("포트", "22"),
     ("키 파일", "비우면 기본 키나 비밀번호로 접속"),
+    FOLDER,
 ];
-const RDP_FIELDS: [(&str, &str); 3] = [
+const RDP_FIELDS: [(&str, &str); 4] = [
     ("이름 (목록에 보일 이름)", "예: 사무실 PC"),
     ("주소", "예: 192.168.0.10 또는 PC 이름"),
     ("포트", "3389"),
+    FOLDER,
 ];
 
 impl Kind {
@@ -68,13 +71,13 @@ impl Kind {
 struct Form {
     hwnd: HWND,
     kind: Kind,
-    edits: [HWND; 5], // null past the last field
+    edits: [HWND; 6], // null past the last field
     brush: HBRUSH, // background of the edits
     error: String,
 }
 
 // Like OPTIONS: one window at most, used from the UI thread only.
-const CLOSED: Form = Form { hwnd: null_mut(), kind: Kind::Ssh, edits: [null_mut(); 5], brush: null_mut(), error: String::new() };
+const CLOSED: Form = Form { hwnd: null_mut(), kind: Kind::Ssh, edits: [null_mut(); 6], brush: null_mut(), error: String::new() };
 static mut FORM: Form = CLOSED;
 
 #[allow(static_mut_refs)]
@@ -92,11 +95,12 @@ fn label_top(i: usize) -> i32 {
     scale(18 + 60 * i as i32)
 }
 
-pub(crate) fn show(kind: Kind) {
+/// Open the window with `values` already in the first fields.
+pub(crate) fn show(kind: Kind, values: &[&str]) {
     let f = form();
     unsafe {
         if !f.hwnd.is_null() {
-            if f.kind == kind {
+            if f.kind == kind && values.is_empty() {
                 SetForegroundWindow(f.hwnd);
                 return;
             }
@@ -149,6 +153,9 @@ pub(crate) fn show(kind: Kind) {
             f.edits[i] = child("EDIT", "", WS_BORDER | ES_AUTOHSCROLL as u32, 100 + i as i32, r);
             SendMessageW(f.edits[i], EM_SETCUEBANNER, 1, wide(cue).as_ptr() as LPARAM);
             SendMessageW(f.edits[i], EM_SETLIMITTEXT, 500, 0);
+            if let Some(v) = values.get(i) {
+                SetWindowTextW(f.edits[i], wide(v).as_ptr());
+            }
         }
         if kind == Kind::Ssh {
             let top = label_top(KEY_FILE) + scale(22);
@@ -172,10 +179,10 @@ fn save() {
     let f = form();
     let added = match f.kind {
         Kind::Ssh => {
-            let new = NewHost { alias: field(0), host: field(1), user: field(2), port: field(3), key: field(KEY_FILE) };
+            let new = NewHost { alias: field(0), host: field(1), user: field(2), port: field(3), key: field(KEY_FILE), folder: field(5) };
             ssh::add(&ssh_view::ssh_dir(), &new)
         }
-        Kind::Rdp => rdp::add(&rdp_view::list_file(), &field(0), &field(1), &field(2)),
+        Kind::Rdp => rdp::add(&rdp_view::list_file(), &field(0), &field(1), &field(2), &field(3)),
     };
     match added {
         Ok(()) => {
