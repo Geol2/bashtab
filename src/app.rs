@@ -68,6 +68,7 @@ pub(crate) enum Hit {
     Sash(Sash),  // border between panes, dragged to resize them
     Cmd(usize),  // index into App::cmds_rows
     CmdEdit,
+    CmdDiff, // "변경 내용 보기" under the commands
     Found(usize), // index into App::find.rows
     FindClear,
 }
@@ -91,6 +92,11 @@ pub(crate) enum HomeItem {
     Options,
     ImagesOpen,
     Convert(Tool),
+    DiffAll, // the changes of every file
+    DiffFile(usize), // of one, index into its list
+    DiffPrev,
+    DiffNext,
+    DiffReload,
     HomeOpen, // from a list page back to the home page
     ReposOpen,
     ReposScan,
@@ -110,6 +116,7 @@ pub(crate) enum HomeItem {
     RdpAdd,
     RdpEdit,
     Rdp(usize), // index into App::desktops
+    Hiware, // start the HIWARE client
 }
 
 pub(crate) struct Fonts {
@@ -160,6 +167,8 @@ pub(crate) struct App {
     pub(crate) tabs_seen: (usize, usize, i32), // active tab, tab count and width layout() last scrolled for
     pub(crate) update_check: bool, // look for new versions; off only by hand in settings.ini
     pub(crate) update: update::Update,
+    pub(crate) hiware_pick: String, // HIWARE as chosen by hand; empty = look for its shortcut
+    pub(crate) hiware: Option<std::path::PathBuf>, // what starts HIWARE, if it is on this PC
     pub(crate) restore_tabs: bool, // open the last tabs at the start; off only by hand in settings.ini
     pub(crate) session: Session,
     pub(crate) status_bar: bool, // thin bar at the bottom with CPU, memory, disk, clock

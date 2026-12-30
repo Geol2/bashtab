@@ -362,6 +362,9 @@ pub(crate) fn hit(x: i32, y: i32) -> Hit {
             if inside(&cmd_edit_rect(), x, y) {
                 return Hit::CmdEdit;
             }
+            if diff_button().is_some_and(|r| inside(&r, x, y)) {
+                return Hit::CmdDiff;
+            }
             return row_at(x, y).map_or(Hit::None, Hit::Cmd);
         }
         if let Some(s) = sash_at(x, y) {

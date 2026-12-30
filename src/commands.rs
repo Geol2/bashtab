@@ -10,6 +10,7 @@ use windows_sys::Win32::Graphics::Gdi::*;
 use windows_sys::Win32::UI::WindowsAndMessaging::*;
 
 use crate::app::*;
+use crate::diff_view;
 use crate::find::{self, Recipe};
 use crate::find_view::{self, Card};
 use crate::layout::*;
@@ -184,7 +185,17 @@ pub(crate) fn cmd_edit_rect() -> RECT {
 /// The part of the panel below the search box and the title, where the commands scroll.
 pub(crate) fn cmds_list() -> RECT {
     let p = cmds_panel();
-    RECT { top: (p.top + scale(80)).min(p.bottom), ..p }
+    let bottom = diff_button().filter(|_| !find_view::searching()).map_or(p.bottom, |r| r.top - scale(8));
+    RECT { top: (p.top + scale(80)).min(bottom), bottom, ..p }
+}
+
+/// "변경 내용 보기" at the bottom of the panel, for a shell whose folder we
+/// can look into.
+pub(crate) fn diff_button() -> Option<RECT> {
+    let p = cmds_panel();
+    let a = app();
+    a.tabs.get(a.active).and_then(diff_view::tab_folder)?;
+    Some(RECT { left: p.left + scale(10), top: p.bottom - scale(46), right: p.right - scale(10), bottom: p.bottom - scale(10) })
 }
 
 pub(crate) fn wheel(px: i32) {
@@ -277,6 +288,15 @@ pub(crate) unsafe fn paint_cmds(dc: HDC) {
         round_rect(dc, &er, scale(6), C_HOVER, None);
     }
     text(dc, a.fonts.ui, "편집", &er, C_DIM, DT_CENTER | ONE_LINE);
+
+    if let Some(r) = diff_button() {
+        round_rect(dc, &r, scale(8), if a.hover == Hit::CmdDiff { C_CARD_HOVER } else { C_CARD }, Some(C_CARD_EDGE));
+        let label = "변경 내용 보기";
+        let w = scale(22) + text_w(dc, a.fonts.ui, label);
+        let left = (r.left + r.right - w) / 2;
+        text(dc, a.fonts.icons_mid, "\u{E89A}", &RECT { left, right: left + scale(16), ..r }, C_ACCENT, DT_CENTER | ONE_LINE);
+        text(dc, a.fonts.ui, label, &RECT { left: left + scale(22), ..r }, C_TEXT, DT_LEFT | ONE_LINE);
+    }
 
     let list = cmds_list();
     let saved = SaveDC(dc);

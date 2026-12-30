@@ -75,6 +75,7 @@ pub(crate) unsafe fn paint(dc: HDC, body: &RECT) {
     if n > 0 {
         buttons.insert(0, ("목록 편집", Some(HomeItem::RdpEdit)));
     }
+    buttons.insert(0, ("HIWARE 열기", Some(HomeItem::Hiware)));
     let hint = "클릭하면 접속해요 · 우클릭: 전체 화면, 창, 콘솔, SFTP · 상대 PC는 원격 데스크톱을 켜 두어야 해요 · 비밀번호는 Windows가 관리해요";
     let f = paint_frame(dc, body, &title, hint, &buttons);
     if n == 0 {
