@@ -4,6 +4,7 @@
 use std::sync::OnceLock;
 
 use crate::app::Profile;
+use crate::server_groups::marked;
 
 const RECIPES: &str = include_str!("../recipes.txt");
 
@@ -11,6 +12,7 @@ const RECIPES: &str = include_str!("../recipes.txt");
 #[derive(Default)]
 pub(crate) struct Recipe {
     pub(crate) name: &'static str,
+    pub(crate) group: &'static str,
     words: &'static str, // other ways to say it
     pub(crate) help: &'static str,
     pub(crate) caution: &'static str, // empty when there is nothing to lose
@@ -50,9 +52,14 @@ pub(crate) fn keys(command: &str) -> String {
 
 fn parse(text: &'static str) -> Vec<Recipe> {
     let mut out: Vec<Recipe> = Vec::new();
-    for line in text.lines().map(str::trim).filter(|l| !l.is_empty() && !l.starts_with('#')) {
+    let mut group = "";
+    for line in text.lines().map(str::trim).filter(|l| !l.is_empty()) {
+        if line.starts_with('#') {
+            group = marked(line, "그룹:").unwrap_or(group);
+            continue;
+        }
         if let Some(name) = line.strip_prefix('[').and_then(|l| l.strip_suffix(']')) {
-            out.push(Recipe { name, ..Recipe::default() });
+            out.push(Recipe { name, group, ..Recipe::default() });
             continue;
         }
         let (Some(r), Some((key, value))) = (out.last_mut(), line.split_once(':')) else { continue };
@@ -74,6 +81,15 @@ fn parse(text: &'static str) -> Vec<Recipe> {
 fn recipes() -> &'static [Recipe] {
     static LIST: OnceLock<Vec<Recipe>> = OnceLock::new();
     LIST.get_or_init(|| parse(RECIPES))
+}
+
+/// The recipes that work in `shell` by group, in the file's order.
+pub(crate) fn groups(shell: &Profile) -> Vec<(&'static str, Vec<&'static Recipe>)> {
+    recipes()
+        .chunk_by(|a, b| a.group == b.group)
+        .map(|g| (g[0].group, g.iter().filter(|r| r.command(shell).is_some()).collect::<Vec<_>>()))
+        .filter(|(_, g)| !g.is_empty())
+        .collect()
 }
 
 /// Lower case without blanks, so "큰파일" and "큰 파일" are the same.
@@ -173,6 +189,7 @@ mod tests {
             assert!(matches!(key, Some("찾는 말" | "설명" | "주의" | "명령" | "Git Bash" | "리눅스" | "WSL")), "{l}");
         }
         for r in recipes() {
+            assert!(!r.group.is_empty(), "{}", r.name);
             assert!(!r.words.is_empty() && !r.help.is_empty(), "{}", r.name);
             let cmds: Vec<_> = [r.any, r.git_bash, r.linux, r.wsl].into_iter().flatten().collect();
             assert!(!cmds.is_empty(), "{}", r.name);
@@ -230,6 +247,10 @@ mod tests {
             ("톰캣 끄기", "포트 쓰는 프로그램 끄기"),
             ("예전 명령 다시 보기", "내가 쳤던 명령 찾기"),
             ("메모장으로 열기", "파일 고치기"),
+            ("최신 코드 받기", "최신 코드 받기"),
+            ("svn 커밋", "svn 커밋하기"),
+            ("svn 되돌리기", "svn 고친 파일 원래대로 되돌리기"),
+            ("svn 업데이트", "svn 최신 코드 받기"),
             ("컴퓨터가 느려요", "메모리 많이 쓰는 프로그램 보기"),
         ] {
             let found: Vec<_> = search(query, &Profile::GitBash).iter().map(|r| r.name).collect();
@@ -258,6 +279,21 @@ mod tests {
         assert_eq!(cmd("탐색기로 폴더 열기", &wsl()), "explorer.exe .");
         assert!(!cmd("탐색기로 폴더 열기", &ssh()).contains("explorer"), "no Explorer on a server");
         assert!(search("포트", &Profile::Sftp("server".into())).is_empty());
+    }
+
+    #[test]
+    fn groups_hold_every_command_once() {
+        for shell in [Profile::GitBash, wsl(), ssh()] {
+            let all = groups(&shell);
+            let mut names: Vec<_> = all.iter().map(|g| g.0).collect();
+            assert!(names.contains(&"git") && names.contains(&"svn"));
+            names.sort();
+            names.dedup();
+            assert_eq!(names.len(), all.len(), "a group is in one place");
+            let n: usize = all.iter().map(|g| g.1.len()).sum();
+            assert_eq!(n, recipes().iter().filter(|r| r.command(&shell).is_some()).count());
+        }
+        assert!(groups(&Profile::Sftp("server".into())).is_empty());
     }
 
     #[test]

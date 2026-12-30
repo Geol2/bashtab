@@ -32,7 +32,7 @@ pub(crate) fn searching() -> bool {
     !app().find.query.trim().is_empty()
 }
 
-fn shell() -> Option<&'static Profile> {
+pub(crate) fn shell() -> Option<&'static Profile> {
     let a = app();
     a.tabs.get(a.active).and_then(Tab::profile)
 }
@@ -133,7 +133,7 @@ pub(crate) fn handles(msg: &MSG) -> bool {
     true
 }
 
-fn insert(r: &Recipe) {
+pub(crate) fn insert(r: &Recipe) {
     let Some(cmd) = shell().and_then(|p| r.command(p)) else { return };
     type_in_tab(app().active, &find::keys(cmd), false);
     focus_active();
@@ -187,6 +187,46 @@ unsafe fn wrapped_h(dc: HDC, font: HFONT, s: &str, w: i32) -> i32 {
     r.bottom
 }
 
+/// A recipe with its texts measured for the width of the panel.
+pub(crate) struct Card {
+    pub(crate) recipe: &'static Recipe,
+    lines: [(HFONT, String, u32, i32); 4], // font, text, color, height
+    pub(crate) h: i32,
+}
+
+const CARD_PAD: i32 = 12;
+const LINE_GAP: i32 = 3;
+
+impl Card {
+    /// `w` is the width of the whole card.
+    pub(crate) unsafe fn new(dc: HDC, recipe: &'static Recipe, shell: &Profile, w: i32) -> Card {
+        let f = &app().fonts;
+        let caution = if recipe.caution.is_empty() { String::new() } else { format!("주의: {}", recipe.caution) };
+        // name, command, what it does, what to look out for
+        let lines = [
+            (f.ui, recipe.name.to_string(), C_TEXT),
+            (f.mono, recipe.command(shell).unwrap_or_default().to_string(), C_SOFT),
+            (f.small, recipe.help.to_string(), C_DIM),
+            (f.small, caution, C_ACCENT),
+        ]
+        .map(|(font, s, color)| {
+            let h = wrapped_h(dc, font, &s, w - 2 * scale(CARD_PAD));
+            (font, s, color, h)
+        });
+        let h = 2 * scale(8) + lines.iter().filter(|l| l.3 > 0).map(|l| l.3 + scale(LINE_GAP)).sum::<i32>() - scale(LINE_GAP);
+        Card { recipe, lines, h }
+    }
+
+    pub(crate) unsafe fn paint(&self, dc: HDC, r: &RECT, hovered: bool) {
+        round_rect(dc, r, scale(8), if hovered { C_CARD_HOVER } else { C_CARD }, Some(C_CARD_EDGE));
+        let mut y = r.top + scale(8);
+        for (font, s, color, h) in self.lines.iter().filter(|l| l.3 > 0) {
+            text(dc, *font, s, &RECT { left: r.left + scale(CARD_PAD), top: y, right: r.right - scale(CARD_PAD), bottom: y + h }, *color, WRAP);
+            y += h + scale(LINE_GAP);
+        }
+    }
+}
+
 /// The results, in place of the frequent commands.
 pub(crate) unsafe fn paint_results(dc: HDC) {
     let a = app();
@@ -212,44 +252,16 @@ pub(crate) unsafe fn paint_results(dc: HDC) {
     let saved = SaveDC(dc);
     IntersectClipRect(dc, list.left, list.top, list.right, list.bottom);
     let (left, right) = (p.left + scale(10), p.right - scale(10));
-    let (pad, gap) = (scale(12), scale(3));
-    let w = right - left - 2 * pad;
-    let cards: Vec<_> = found
-        .into_iter()
-        .map(|r| {
-            let cmd = r.command(shell).unwrap_or_default();
-            let caution = if r.caution.is_empty() { String::new() } else { format!("주의: {}", r.caution) };
-            // name, command, what it does, what to look out for
-            let lines = [
-                (a.fonts.ui, r.name.to_string(), C_TEXT),
-                (a.fonts.mono, cmd.to_string(), C_SOFT),
-                (a.fonts.small, r.help.to_string(), C_DIM),
-                (a.fonts.small, caution, C_ACCENT),
-            ]
-            .map(|(font, s, color)| {
-                let h = wrapped_h(dc, font, &s, w);
-                (font, s, color, h)
-            });
-            let h = 2 * scale(8) + lines.iter().filter(|l| l.3 > 0).map(|l| l.3 + gap).sum::<i32>() - gap;
-            (r, lines, h)
-        })
-        .collect();
-    a.find.height = cards.iter().map(|c| c.2 + scale(6)).sum::<i32>() + scale(4);
+    let cards: Vec<_> = found.into_iter().map(|r| Card::new(dc, r, shell, right - left)).collect();
+    a.find.height = cards.iter().map(|c| c.h + scale(6)).sum::<i32>() + scale(4);
     a.find.scroll = clamp_scroll(a.find.scroll, a.find.height, list.bottom - list.top);
     let mut top = list.top + scale(4) - a.find.scroll;
-    for (i, (r, lines, h)) in cards.into_iter().enumerate() {
-        let card = RECT { left, top, right, bottom: top + h };
-        a.find.rows.push((card, r));
-        top += h + scale(6);
-        if card.bottom <= list.top || card.top >= list.bottom {
-            continue;
-        }
-        let hovered = a.hover == Hit::Found(i);
-        round_rect(dc, &card, scale(8), if hovered { C_CARD_HOVER } else { C_CARD }, Some(C_CARD_EDGE));
-        let mut y = card.top + scale(8);
-        for (font, s, color, h) in lines.iter().filter(|l| l.3 > 0) {
-            text(dc, *font, s, &RECT { left: left + pad, top: y, right: right - pad, bottom: y + h }, *color, WRAP);
-            y += h + gap;
+    for (i, c) in cards.into_iter().enumerate() {
+        let r = RECT { left, top, right, bottom: top + c.h };
+        a.find.rows.push((r, c.recipe));
+        top += c.h + scale(6);
+        if r.bottom > list.top && r.top < list.bottom {
+            c.paint(dc, &r, a.hover == Hit::Found(i));
         }
     }
     RestoreDC(dc, saved);

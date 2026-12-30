@@ -40,6 +40,7 @@ pub(crate) fn load_settings() {
         match k.trim() {
             "font" => a.term_font = v.trim().to_string(),
             "commands_panel" => a.cmds_open = v.trim() != "0",
+            "command_groups" => a.cmds_toggled = v.trim().split('\t').filter(|k| !k.is_empty()).map(str::to_string).collect(),
             "utf8_console" => a.utf8_console = v.trim() == "1",
             "tab_rows" => a.tabs_multi = v.trim() == "1",
             "status_bar" => a.status_bar = v.trim() != "0",
@@ -59,9 +60,9 @@ pub(crate) fn load_settings() {
 pub(crate) fn save_settings() {
     let a = app();
     let text = format!(
-        "font={}\nfont_size={}\ncommands_panel={}\nutf8_console={}\nstatus_bar={}\ntab_rows={}\nupdate_check={}\nrestore_tabs={}\nhiware={}\n",
+        "font={}\nfont_size={}\ncommands_panel={}\nutf8_console={}\nstatus_bar={}\ntab_rows={}\nupdate_check={}\nrestore_tabs={}\nhiware={}\ncommand_groups={}\n",
         a.term_font, a.term_size, a.cmds_open as i32, a.utf8_console as i32, a.status_bar as i32, a.tabs_multi as i32,
-        a.update_check as i32, a.restore_tabs as i32, a.hiware_pick
+        a.update_check as i32, a.restore_tabs as i32, a.hiware_pick, a.cmds_toggled.join("\t")
     );
     let _ = std::fs::write(settings_file(), text);
 }

@@ -103,8 +103,7 @@ fn on_wheel(delta: i32, x: i32, y: i32) -> bool {
         if find_view::searching() {
             find_view::wheel(px);
         } else {
-            a.cmds_scroll = cmds_scroll() - px;
-            a.cmds_scroll = cmds_scroll();
+            commands::wheel(px);
         }
         a.hover = hit(x, y);
         refresh();
@@ -435,7 +434,7 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
                         PostMessageW(hwnd, WM_CLOSE, 0, 0);
                     }
                     Hit::Home(i) => home_click(i),
-                    Hit::Cmd(i) => run_command(i, true),
+                    Hit::Cmd(i) => click_row(i),
                     Hit::CmdEdit => edit_commands(),
                     Hit::CmdDiff => diff_view::open_for_tab(a.active),
                     Hit::Found(i) => find_view::click(i),
@@ -451,7 +450,7 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
             match hit(x, y) {
                 Hit::Plus | Hit::Menu => show_menu(),
                 Hit::Tab(i) | Hit::Close(i) => tab_menu(i),
-                Hit::Cmd(i) => command_menu(i),
+                Hit::Cmd(i) => row_menu(i),
                 Hit::Home(i) => {
                     if let Some((_, item @ (HomeItem::Fav(_) | HomeItem::Recent(_) | HomeItem::Repo(_)))) = a.home_items.get(i).cloned() {
                         folder_menu(item);
@@ -640,7 +639,10 @@ fn main() {
             cmds: Vec::new(),
             cmds_mtime: None,
             cmds_open: true,
+            cmds_toggled: Vec::new(),
             cmds_scroll: 0,
+            cmds_height: 0,
+            cmds_rows: Vec::new(),
             find: Default::default(),
             wheel_rest: 0,
             utf8_console: false,
