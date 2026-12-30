@@ -362,6 +362,9 @@ pub(crate) fn hit(x: i32, y: i32) -> Hit {
             if inside(&cmd_edit_rect(), x, y) {
                 return Hit::CmdEdit;
             }
+            if diff_button().is_some_and(|r| inside(&r, x, y)) {
+                return Hit::CmdDiff;
+            }
             let shown = inside(&cmds_list(), x, y); // rows scrolled under the title
             if let Some(i) = (0..a.cmds.len()).find(|&i| shown && inside(&cmd_row(i), x, y)) {
                 return Hit::Cmd(i);
