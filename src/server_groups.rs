@@ -1,11 +1,17 @@
 //! Folders in the two server lists (~/.ssh/config and desktops.txt): a comment
 //! line `# 폴더: 이름` puts the servers below it in that folder, up to the next
 //! such line. ssh and older versions of bashtab skip it as a comment.
+//! Commands are grouped the same way, by `# 그룹: 이름`.
 
 /// The folder a line starts: "" ends the one before. None for other lines.
 pub fn heading(line: &str) -> Option<String> {
+    marked(line, "폴더:").map(str::to_string)
+}
+
+/// What follows `key` in a comment line that starts with it.
+pub fn marked<'a>(line: &'a str, key: &str) -> Option<&'a str> {
     let rest = line.trim_start_matches('\u{feff}').trim_start().strip_prefix('#')?;
-    Some(rest.trim_start().strip_prefix("폴더:")?.trim().to_string())
+    Some(rest.trim_start().strip_prefix(key)?.trim())
 }
 
 /// The folder the text ends in, where a server added at the end would go.

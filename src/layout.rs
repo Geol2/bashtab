@@ -362,11 +362,7 @@ pub(crate) fn hit(x: i32, y: i32) -> Hit {
             if inside(&cmd_edit_rect(), x, y) {
                 return Hit::CmdEdit;
             }
-            let shown = inside(&cmds_list(), x, y); // rows scrolled under the title
-            if let Some(i) = (0..a.cmds.len()).find(|&i| shown && inside(&cmd_row(i), x, y)) {
-                return Hit::Cmd(i);
-            }
-            return Hit::None;
+            return row_at(x, y).map_or(Hit::None, Hit::Cmd);
         }
         if let Some(s) = sash_at(x, y) {
             return Hit::Sash(s);

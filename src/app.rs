@@ -7,6 +7,7 @@ use std::ptr::null_mut;
 use windows_sys::Win32::Foundation::*;
 use windows_sys::Win32::Graphics::Gdi::*;
 
+use crate::commands::{Cmd, CmdRow};
 use crate::convert_ui::*;
 use crate::drag::*;
 use crate::find_view;
@@ -65,7 +66,7 @@ pub(crate) enum Hit {
     Cmds,        // command panel toggle in the tab bar
     Split,       // pane layout picker in the tab bar
     Sash(Sash),  // border between panes, dragged to resize them
-    Cmd(usize),  // index into App::cmds
+    Cmd(usize),  // index into App::cmds_rows
     CmdEdit,
     Found(usize), // index into App::find.rows
     FindClear,
@@ -141,10 +142,13 @@ pub(crate) struct App {
     pub(crate) github: github_view::GitHub,
     pub(crate) hosts: Vec<Host>, // servers in ~/.ssh/config
     pub(crate) desktops: Vec<Desktop>, // PCs for Remote Desktop
-    pub(crate) cmds: Vec<(String, String)>, // (name, command) from commands.txt
+    pub(crate) cmds: Vec<Cmd>, // from commands.txt
     pub(crate) cmds_mtime: Option<std::time::SystemTime>,
     pub(crate) cmds_open: bool, // panel shown beside terminal tabs
-    pub(crate) cmds_scroll: i32, // may be past the end; read it with cmds_scroll()
+    pub(crate) cmds_toggled: Vec<String>, // groups folded or opened by the user
+    pub(crate) cmds_scroll: i32,
+    pub(crate) cmds_height: i32, // of everything in the list
+    pub(crate) cmds_rows: Vec<(RECT, CmdRow)>, // rebuilt on every paint of the panel
     pub(crate) find: find_view::Find,
     pub(crate) wheel_rest: i32, // wheel movement too small to scroll a pixel yet
     // Git Bash panes switch their console to code page 65001, so Windows

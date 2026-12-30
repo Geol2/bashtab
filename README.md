@@ -67,6 +67,8 @@ exe 하나(약 950KB)에 런타임도 필요 없습니다.
 - **자주 쓰는 명령 패널**: 터미널 탭 오른쪽에 자주 쓰는 명령을 모아 두고 클릭하면 그 탭에서 바로 실행
   - 우클릭: 실행 / 입력만 하기(Enter 없이) / 목록 편집
   - "편집"을 누르면 메모장으로 `commands.txt`가 열리고, 저장하면 바로 반영. 한 줄에 하나씩 `[이름] 명령` 또는 `명령`
+  - `# 그룹: 이름` 줄을 적으면 그 아래 명령들이 한 그룹으로 묶임. 그룹 이름을 클릭하면 접고 펼침
+- **명령 모음**: 자주 쓰는 명령 아래에서 파일과 폴더, git, svn, 자바, 파이썬, 데이터베이스, 도커 같은 그룹을 펼쳐 명령과 쉬운 설명을 훑어볼 수 있음. 클릭하면 터미널에 **입력만** 됨. 펼쳐 둔 그룹은 껐다 켜도 그대로
   - 탭 바의 명령 버튼(최소화 버튼 왼쪽)으로 패널 열기/닫기
 - **하고 싶은 일로 명령 찾기**: 명령 패널 맨 위 검색창에 "큰 파일", "포트 끄기", "커밋 취소"처럼 적으면 맞는 명령과 쉬운 설명이 나옴. 명령어를 몰라도 되고 인터넷도 필요 없음
   - 클릭하면(또는 Enter로 첫 번째 결과) 터미널에 **입력만** 되고, 실행은 직접 Enter를 눌러야 함
@@ -155,7 +157,7 @@ git tag v0.13.0 && git push origin v0.13.0
 ```
 
 `BASHTAB_LOG=1` 환경 변수를 주고 실행하면 `%LOCALAPPDATA%\bashtab\debug.log`에 디버그 로그를 남깁니다.
-즐겨찾는 폴더는 `%LOCALAPPDATA%\bashtab\favorites.txt`에 한 줄에 하나씩, 최근 폴더는 `recent.txt`에, 찾은 git 저장소 목록은 `repos.txt`에, 자주 쓰는 명령은 `commands.txt`에, 원격 데스크톱 목록은 `desktops.txt`에, 열려 있던 탭과 창 위치는 `session.txt`에, 글꼴·패널 설정은 `settings.ini`(`font=`, `font_size=`, `commands_panel=`)에 저장됩니다.
+즐겨찾는 폴더는 `%LOCALAPPDATA%\bashtab\favorites.txt`에 한 줄에 하나씩, 최근 폴더는 `recent.txt`에, 찾은 git 저장소 목록은 `repos.txt`에, 자주 쓰는 명령은 `commands.txt`에, 원격 데스크톱 목록은 `desktops.txt`에, 열려 있던 탭과 창 위치는 `session.txt`에, 글꼴·패널 설정은 `settings.ini`(`font=`, `font_size=`, `commands_panel=`, `command_groups=`)에 저장됩니다.
 
 ## 아이콘
 
