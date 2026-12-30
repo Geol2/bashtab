@@ -6,6 +6,7 @@ use windows_sys::Win32::Graphics::Gdi::*;
 use crate::app::*;
 use crate::layout::*;
 use crate::list_page::Page;
+use crate::momentum;
 use crate::paint::*;
 use crate::smooth::*;
 use crate::update;
@@ -77,7 +78,7 @@ pub(crate) unsafe fn paint_nav(dc: HDC, body: &RECT) -> RECT {
     let pad = scale(if narrow { 9 } else { 12 });
     let top = body.top + scale(8);
     let list = entries();
-    let n = list.len() as i32 + 1 + update.is_some() as i32;
+    let n = list.len() as i32 + 2 + update.is_some() as i32;
     let step = pitch(body.bottom - scale(12) - top, n, scale(40));
     let row = |top: i32| RECT { left: body.left + pad, top, right: page.left - pad, bottom: top + step - scale(2) };
     let label = |r: &RECT| RECT { left: r.left + scale(39), right: r.right - scale(12), ..*r };
@@ -104,7 +105,8 @@ pub(crate) unsafe fn paint_nav(dc: HDC, body: &RECT) -> RECT {
         a.home_items.push((r, e.item));
     }
 
-    // at the bottom: options, with the version, and above it a new version
+    // at the bottom: options, with the version; above it the account, and a
+    // new version
     let last = body.bottom - scale(12) - step;
     let r = row(last);
     let version = RECT { left: r.right - scale(64), ..r };
@@ -124,8 +126,20 @@ pub(crate) unsafe fn paint_nav(dc: HDC, body: &RECT) -> RECT {
     }
     a.home_items.push((r, HomeItem::Options));
 
+    let r = row(last - step);
+    let hovered = a.hover == Hit::Home(a.home_items.len());
+    if hovered {
+        panel(dc, &r, scale(9), C_SURFACE);
+    }
+    let color = if hovered || momentum::signed_in() { C_TEXT } else { C_SOFT };
+    icon(&r, "\u{E77B}", color);
+    if !narrow {
+        text(dc, a.fonts.body, &momentum::label(), &label(&r), color, DT_LEFT | DT_END_ELLIPSIS | ONE_LINE);
+    }
+    a.home_items.push((r, HomeItem::Momentum));
+
     if let Some((text_, ready)) = update {
-        let r = row(last - step);
+        let r = row(last - 2 * step);
         let hovered = ready && a.hover == Hit::Home(a.home_items.len());
         panel(dc, &r, scale(9), if hovered { C_TILE_HOVER } else { C_SELECTED });
         let color = if ready { C_ACCENT_HOVER } else { C_SOFT };
@@ -150,6 +164,8 @@ pub(crate) unsafe fn paint_nav_tip(dc: HDC) {
     let Some((r, item)) = a.home_items.get(i).filter(|_| is_narrow()) else { return };
     let label = match item {
         HomeItem::Options => format!("옵션 · {VERSION}"),
+        HomeItem::Momentum if momentum::signed_in() => format!("모멘텀 · {}", momentum::label()),
+        HomeItem::Momentum => momentum::label(),
         HomeItem::Update => update::button().map(|(l, _)| l).unwrap_or_default(),
         _ => match entries().into_iter().nth(i) {
             Some(e) if e.note.is_empty() => e.label.into(),

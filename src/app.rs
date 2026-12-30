@@ -12,6 +12,7 @@ use crate::convert_ui::*;
 use crate::drag::*;
 use crate::find_view;
 use crate::github_view;
+use crate::momentum::Momentum;
 use crate::rdp::Desktop;
 use crate::repos_view;
 use crate::session::Session;
@@ -90,6 +91,7 @@ pub(crate) enum HomeItem {
     Version, // release notes of this version
     Update,  // install the newer version, or restart into it
     Options,
+    Momentum, // sign in, or the account
     ImagesOpen,
     Convert(Tool),
     DiffAll, // the changes of every file
@@ -167,6 +169,7 @@ pub(crate) struct App {
     pub(crate) tabs_seen: (usize, usize, i32), // active tab, tab count and width layout() last scrolled for
     pub(crate) update_check: bool, // look for new versions; off only by hand in settings.ini
     pub(crate) update: update::Update,
+    pub(crate) momentum: Momentum,
     pub(crate) hiware_pick: String, // HIWARE as chosen by hand; empty = look for its shortcut
     pub(crate) hiware: Option<std::path::PathBuf>, // what starts HIWARE, if it is on this PC
     pub(crate) restore_tabs: bool, // open the last tabs at the start; off only by hand in settings.ini

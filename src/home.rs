@@ -12,6 +12,7 @@ use crate::hiware;
 use crate::images_view;
 use crate::layout::*;
 use crate::list_page;
+use crate::momentum;
 use crate::nav::*;
 use crate::paint::*;
 use crate::rdp_view;
@@ -46,6 +47,7 @@ pub(crate) fn home_click(i: usize) {
         HomeItem::Version => open_url(&format!("https://github.com/Geol2/bashtab/releases/tag/{VERSION}")),
         HomeItem::Update => update::click(),
         HomeItem::Options => show_options(),
+        HomeItem::Momentum => momentum::click(),
         HomeItem::ImagesOpen => images_view::open(),
         HomeItem::Convert(t) => pick_images(t),
         HomeItem::ReposOpen => repos_view::open(),
