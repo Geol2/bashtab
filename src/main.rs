@@ -10,6 +10,8 @@ mod closing;
 mod commands;
 mod convert;
 mod convert_ui;
+mod diff;
+mod diff_view;
 mod drag;
 mod find;
 mod find_view;
@@ -116,7 +118,7 @@ fn on_wheel(delta: i32, x: i32, y: i32) -> bool {
         refresh();
         return true;
     }
-    list_page::wheel(delta) || home::wheel(delta)
+    diff_view::wheel(delta, x) || list_page::wheel(delta) || home::wheel(delta)
 }
 
 /// Our shortcuts: id, modifiers and key.
@@ -321,6 +323,7 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
                 if a.tabs.get(a.active).is_some_and(Tab::is_home) {
                     read_branches(); // another program may have switched them
                 }
+                diff_view::reload(); // files may have been edited
                 focus_active();
                 redraw_active();
                 return 0;
@@ -331,6 +334,7 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
             focus_active();
             return 0;
         }
+        WM_KEYDOWN if diff_view::key(wp as u16) => return 0,
         WM_HOTKEY => {
             on_hotkey(wp as i32);
             return 0;
@@ -344,7 +348,7 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
                 sash_cursor(s);
                 return 1;
             }
-            if matches!(h, Hit::Home(_) | Hit::Cmd(_) | Hit::CmdEdit | Hit::Found(_) | Hit::FindClear) {
+            if matches!(h, Hit::Home(_) | Hit::Cmd(_) | Hit::CmdEdit | Hit::CmdDiff | Hit::Found(_) | Hit::FindClear) {
                 SetCursor(LoadCursorW(null_mut(), IDC_HAND));
                 return 1;
             }
@@ -432,6 +436,7 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
                     Hit::Home(i) => home_click(i),
                     Hit::Cmd(i) => run_command(i, true),
                     Hit::CmdEdit => edit_commands(),
+                    Hit::CmdDiff => diff_view::open_for_tab(a.active),
                     Hit::Found(i) => find_view::click(i),
                     Hit::FindClear => find_view::clear(),
                     _ => {}
@@ -512,6 +517,10 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
         }
         github_view::WM_GITHUB_DONE => {
             github_view::done();
+            return 0;
+        }
+        diff_view::WM_DIFF_DONE => {
+            diff_view::done();
             return 0;
         }
         update::WM_UPDATE_DONE => {

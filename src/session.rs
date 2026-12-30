@@ -12,6 +12,7 @@ use windows_sys::Win32::Foundation::*;
 use windows_sys::Win32::UI::WindowsAndMessaging::*;
 
 use crate::app::*;
+use crate::diff_view::DiffView;
 use crate::layout::*;
 use crate::tabs::*;
 
@@ -46,6 +47,7 @@ struct SavedTab {
     xs: Vec<f32>,
     ys: Vec<f32>,
     panes: Vec<SavedPane>,
+    diff: Option<String>, // shows the changes in this folder
 }
 
 #[derive(Debug, PartialEq)]
@@ -70,6 +72,9 @@ fn format(s: &Saved) -> String {
     let list = |v: &[f32]| v.iter().map(f32::to_string).collect::<Vec<_>>().join(",");
     for t in &s.tabs {
         out += &format!("tab\t{}\t{}\t{}\t{}\n", t.pinned as i32, t.focus, list(&t.xs), list(&t.ys));
+        if let Some(dir) = &t.diff {
+            out += &format!("diff\t{dir}\n"); // an older bashtab opens a home tab
+        }
         for SavedPane { profile, cwd, command } in &t.panes {
             let (kind, name) = match profile {
                 Profile::GitBash => ("bash", ""),
@@ -111,7 +116,13 @@ fn parse(text: &str) -> Saved {
                 xs: list(f.get(3), true),
                 ys: list(f.get(4), false),
                 panes: Vec::new(),
+                diff: None,
             }),
+            "diff" => {
+                if let (Some(t), Some(dir)) = (s.tabs.last_mut(), f.get(1).filter(|d| !d.is_empty())) {
+                    t.diff = Some(dir.to_string());
+                }
+            }
             "pane" => {
                 let name = f.get(2).copied().unwrap_or("").to_string();
                 let profile = match f.get(1) {
@@ -151,6 +162,7 @@ fn current() -> Saved {
         xs: t.xs.clone(),
         ys: t.ys.clone(),
         panes: t.panes.iter().map(|p| SavedPane { profile: p.profile.clone(), cwd: p.cwd.clone(), command: p.command() }).collect(),
+        diff: t.diff.as_ref().map(|d| d.dir.clone()),
     };
     Saved { place, active: a.active, tabs: a.tabs.iter().map(tab).collect() }
 }
@@ -212,6 +224,10 @@ pub(crate) fn restore() {
     if a.restore_tabs {
         for (i, t) in saved.tabs.into_iter().enumerate() {
             let was_home = t.panes.is_empty();
+            let diff = t.diff.filter(|_| was_home);
+            if diff.as_ref().is_some_and(|d| !Path::new(d).is_dir()) {
+                continue;
+            }
             let mut panes = Vec::new();
             for SavedPane { profile, cwd, command } in t.panes {
                 // a distribution that is gone, a folder that is gone
@@ -228,7 +244,7 @@ pub(crate) fn restore() {
             if i <= saved.active {
                 a.active = a.tabs.len();
             }
-            a.tabs.push(Tab { panes, focus, xs: t.xs, ys: t.ys, pinned: t.pinned, ..Tab::home() });
+            a.tabs.push(Tab { panes, focus, xs: t.xs, ys: t.ys, pinned: t.pinned, diff: diff.map(DiffView::new), ..Tab::home() });
         }
     }
     if a.tabs.is_empty() {
@@ -270,6 +286,7 @@ mod tests {
             tabs: vec![
                 SavedTab { pinned: true, panes: vec![pane(Profile::GitBash, Some(r"D:\내 작업\a b"), Some("npm run dev -- --port=3000"))], ..Default::default() },
                 SavedTab::default(),
+                SavedTab { diff: Some(r"D:\내 작업\a b".into()), ..Default::default() },
                 SavedTab {
                     focus: 2,
                     xs: vec![0.3],

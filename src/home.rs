@@ -5,6 +5,7 @@ use windows_sys::Win32::Graphics::Gdi::*;
 
 use crate::app::*;
 use crate::convert_ui::*;
+use crate::diff_view;
 use crate::folders::*;
 use crate::github_view;
 use crate::images_view;
@@ -57,6 +58,11 @@ pub(crate) fn home_click(i: usize) {
         HomeItem::RdpEdit => rdp_view::edit_list(),
         HomeItem::Rdp(i) => rdp_view::connect(i),
         HomeItem::ReposScan => repos_view::scan(),
+        HomeItem::DiffAll => diff_view::select(None),
+        HomeItem::DiffFile(i) => diff_view::select(Some(i)),
+        HomeItem::DiffPrev => diff_view::jump(-1),
+        HomeItem::DiffNext => diff_view::jump(1),
+        HomeItem::DiffReload => diff_view::reload(),
         HomeItem::GitHubOpen => github_view::open(),
         HomeItem::GitHubReload => github_view::reload(),
         HomeItem::GitHub(i) => github_view::toggle(i),

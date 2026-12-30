@@ -9,6 +9,7 @@ use windows_sys::Win32::UI::Shell::*;
 use windows_sys::Win32::UI::WindowsAndMessaging::*;
 
 use crate::app::*;
+use crate::diff_view;
 use crate::menu::*;
 use crate::paint::*;
 use crate::repos;
@@ -171,6 +172,8 @@ pub(crate) fn folder_menu(item: HomeItem) {
     let Some(path) = path else { return };
     let mut items = vec![(MENU_GIT, "Git Bash에서 열기".to_string())];
     wsl_menu_items(&mut items, "에서 열기", "");
+    items.push((0, String::new()));
+    items.push((MENU_DIFF, "변경 내용 보기 (git)".into()));
     let terms: Vec<_> = a.tabs.iter().enumerate().filter(|(_, t)| !t.hwnd().is_null() && !t.profile().is_some_and(Profile::is_remote)).collect();
     if !terms.is_empty() {
         items.push((0, String::new()));
@@ -199,6 +202,7 @@ pub(crate) fn folder_menu(item: HomeItem) {
     let slot = Some(a.active);
     match cmd {
         MENU_GIT => start_term(slot, Profile::GitBash, Some(&path)),
+        MENU_DIFF => diff_view::open(&path, a.active),
         MENU_ADD_FAV => add_favorite(&path),
         MENU_REMOVE => {
             match item {

@@ -67,6 +67,7 @@ pub(crate) enum Hit {
     Sash(Sash),  // border between panes, dragged to resize them
     Cmd(usize),  // index into App::cmds
     CmdEdit,
+    CmdDiff, // "변경 내용 보기" under the commands
     Found(usize), // index into App::find.rows
     FindClear,
 }
@@ -90,6 +91,11 @@ pub(crate) enum HomeItem {
     Options,
     ImagesOpen,
     Convert(Tool),
+    DiffAll, // the changes of every file
+    DiffFile(usize), // of one, index into its list
+    DiffPrev,
+    DiffNext,
+    DiffReload,
     HomeOpen, // from a list page back to the home page
     ReposOpen,
     ReposScan,

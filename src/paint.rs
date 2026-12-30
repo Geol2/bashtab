@@ -10,6 +10,7 @@ use windows_sys::Win32::UI::WindowsAndMessaging::*;
 
 use crate::app::*;
 use crate::commands::*;
+use crate::diff_view;
 use crate::drag::*;
 use crate::find_view;
 use crate::github_view;
@@ -72,7 +73,7 @@ pub(crate) fn refresh() {
     unsafe {
         InvalidateRect(a.main, null(), 0);
         let title = match a.tabs.get(a.active) {
-            Some(t) if !t.is_home() => t.title(),
+            Some(t) if !t.is_home() || t.diff.is_some() => t.title(),
             _ => "bashtab",
         };
         SetWindowTextW(a.main, wide(title).as_ptr());
@@ -244,7 +245,7 @@ unsafe fn paint_bar(dc: HDC, rc: &RECT) {
         let color = if active { C_TEXT } else { C_SOFT };
         let dx = r.left + scale(12);
         if t.is_home() {
-            text(dc, a.fonts.icons_mid, "\u{E80F}", &RECT { left: dx - scale(2), right: dx + scale(14), ..r }, color, DT_CENTER | ONE_LINE);
+            text(dc, a.fonts.icons_mid, if t.diff.is_some() { "\u{E89A}" } else { "\u{E80F}" }, &RECT { left: dx - scale(2), right: dx + scale(14), ..r }, color, DT_CENTER | ONE_LINE);
         } else {
             dot(dc, dx, cy, scale(7), profile_color(t.profile()));
         }
@@ -337,6 +338,13 @@ pub(crate) unsafe fn paint(hwnd: HWND) {
     }
     match a.tabs.get(a.active) {
         // the home page can be taller than the window: keep it between the bars
+        Some(t) if t.diff.is_some() => {
+            let saved = SaveDC(mem);
+            IntersectClipRect(mem, body.left, body.top, body.right, body.bottom);
+            a.home_items.clear();
+            diff_view::paint(mem, &body);
+            RestoreDC(mem, saved);
+        }
         Some(t) if t.is_home() => {
             let saved = SaveDC(mem);
             IntersectClipRect(mem, body.left, body.top, body.right, body.bottom);
