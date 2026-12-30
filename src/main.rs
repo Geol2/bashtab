@@ -21,9 +21,11 @@ mod github;
 mod github_view;
 mod hiware;
 mod home;
+mod http;
 mod images_view;
 mod layout;
 mod menu;
+mod momentum;
 mod nav;
 mod paint;
 mod list_page;
@@ -529,6 +531,10 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
             update::done();
             return 0;
         }
+        momentum::WM_MOMENTUM_DONE => {
+            momentum::done();
+            return 0;
+        }
         WM_MOUSEWHEEL => {
             let (x, y) = mouse_xy(lp); // on the screen, unlike the button messages
             let mut pt = POINT { x, y };
@@ -651,6 +657,7 @@ fn main() {
             tabs_seen: (0, 0, 0),
             update_check: true,
             update: Default::default(),
+            momentum: Default::default(),
             hiware_pick: String::new(),
             hiware: None,
             restore_tabs: true,
@@ -741,6 +748,7 @@ fn main() {
         DragAcceptFiles(hwnd, 1);
 
         update::clean_up();
+        momentum::load();
         update_fonts();
         find_view::create();
         session::restore();

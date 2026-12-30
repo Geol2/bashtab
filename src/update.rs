@@ -6,7 +6,6 @@
 //! replaced in place; one installed by Scoop is updated by Scoop, which would
 //! otherwise lose track of its version.
 
-use std::ffi::c_void;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::ptr::{null, null_mut};
@@ -14,12 +13,12 @@ use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 use windows_sys::Win32::Foundation::*;
-use windows_sys::Win32::Networking::WinHttp::*;
 use windows_sys::Win32::Security::Cryptography::*;
 use windows_sys::Win32::UI::Shell::ShellExecuteW;
 use windows_sys::Win32::UI::WindowsAndMessaging::*;
 
 use crate::app::*;
+use crate::http::{self, Request};
 use crate::paint::refresh;
 use crate::win::*;
 
@@ -344,68 +343,22 @@ fn scoop_script(pid: u32) -> String {
 }
 
 fn sha256(data: &[u8]) -> String {
-    let mut out = [0u8; 32];
+    digest(data).iter().map(|b| format!("{b:02x}")).collect()
+}
+
+/// The SHA-256 of `data`; empty, which matches nothing, if Windows fails.
+pub(crate) fn digest(data: &[u8]) -> Vec<u8> {
+    let mut out = vec![0u8; 32];
     let status = unsafe { BCryptHash(BCRYPT_SHA256_ALG_HANDLE, null(), 0, data.as_ptr(), data.len() as u32, out.as_mut_ptr(), 32) };
-    if status != 0 {
-        return String::new(); // matches no hash
-    }
-    out.iter().map(|b| format!("{b:02x}")).collect()
+    if status == 0 { out } else { Vec::new() }
 }
 
-/// A WinHTTP handle, closed when dropped.
-struct Http(*mut c_void);
-
-impl Http {
-    fn new(h: *mut c_void) -> Result<Http, String> {
-        if h.is_null() { Err(http_error()) } else { Ok(Http(h)) }
-    }
-}
-
-impl Drop for Http {
-    fn drop(&mut self) {
-        unsafe { WinHttpCloseHandle(self.0) };
-    }
-}
-
-fn http_error() -> String {
-    format!("인터넷에서 받지 못했어요 (오류 {}).", unsafe { GetLastError() })
-}
-
-/// GET https://host/path, following redirects (WinHTTP never leaves https).
+/// GET https://host/path, following redirects.
 fn download(host: &str, path: &str) -> Result<Vec<u8>, String> {
-    unsafe {
-        let session = Http::new(WinHttpOpen(wide("bashtab").as_ptr(), WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, null(), null(), 0))?;
-        WinHttpSetTimeouts(session.0, 10_000, 10_000, 10_000, 30_000);
-        let server = Http::new(WinHttpConnect(session.0, wide(host).as_ptr(), 443, 0))?;
-        let request = Http::new(WinHttpOpenRequest(
-            server.0, wide("GET").as_ptr(), wide(path).as_ptr(), null(), null(), null(), WINHTTP_FLAG_SECURE,
-        ))?;
-        if WinHttpSendRequest(request.0, null(), 0, null(), 0, 0, 0) == 0 || WinHttpReceiveResponse(request.0, null_mut()) == 0 {
-            return Err(http_error());
-        }
-        let (mut status, mut len) = (0u32, 4u32);
-        let what = WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER;
-        if WinHttpQueryHeaders(request.0, what, null(), &mut status as *mut u32 as _, &mut len, null_mut()) == 0 {
-            return Err(http_error());
-        }
-        if status != 200 {
-            return Err(format!("GitHub이 파일을 주지 않았어요 (HTTP {status})."));
-        }
-        let mut out = Vec::new();
-        let mut buf = vec![0u8; 64 << 10];
-        loop {
-            let mut n = 0u32;
-            if WinHttpReadData(request.0, buf.as_mut_ptr() as _, buf.len() as u32, &mut n) == 0 {
-                return Err(http_error());
-            }
-            if n == 0 {
-                return Ok(out);
-            }
-            out.extend_from_slice(&buf[..n as usize]);
-            if out.len() > MAX_BYTES {
-                return Err("받은 파일이 너무 커요.".into());
-            }
-        }
+    let r = Request { method: "GET", host, port: 443, secure: true, path, headers: "", body: &[], redirects: true, max_bytes: MAX_BYTES };
+    match http::send(&r)? {
+        (200, body) => Ok(body),
+        (status, _) => Err(format!("GitHub이 파일을 주지 않았어요 (HTTP {status}).")),
     }
 }
 
