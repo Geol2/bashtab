@@ -7,6 +7,7 @@ use crate::app::*;
 use crate::convert_ui::*;
 use crate::folders::*;
 use crate::github_view;
+use crate::hiware;
 use crate::images_view;
 use crate::layout::*;
 use crate::list_page;
@@ -56,6 +57,7 @@ pub(crate) fn home_click(i: usize) {
         HomeItem::RdpAdd => server_form::show(Kind::Rdp, &[]),
         HomeItem::RdpEdit => rdp_view::edit_list(),
         HomeItem::Rdp(i) => rdp_view::connect(i),
+        HomeItem::Hiware => hiware::open(),
         HomeItem::ReposScan => repos_view::scan(),
         HomeItem::GitHubOpen => github_view::open(),
         HomeItem::GitHubReload => github_view::reload(),

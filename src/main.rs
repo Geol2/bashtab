@@ -17,6 +17,7 @@ mod folders;
 mod git_setup;
 mod github;
 mod github_view;
+mod hiware;
 mod home;
 mod images_view;
 mod layout;
@@ -451,6 +452,8 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
                         folder_menu(item);
                     } else if let Some((_, item @ (HomeItem::Ssh(_) | HomeItem::Rdp(_)))) = a.home_items.get(i).cloned() {
                         server_menu(item);
+                    } else if let Some((_, HomeItem::Hiware)) = a.home_items.get(i) {
+                        hiware::menu();
                     }
                 }
                 _ => {}
@@ -637,6 +640,8 @@ fn main() {
             tabs_seen: (0, 0, 0),
             update_check: true,
             update: Default::default(),
+            hiware_pick: String::new(),
+            hiware: None,
             restore_tabs: true,
             session: Default::default(),
             status_bar: true,
@@ -683,6 +688,7 @@ fn main() {
         app().hosts = ssh::load(&ssh_view::ssh_dir());
         app().desktops = rdp::load(&rdp_view::list_file());
         load_settings();
+        hiware::look();
 
         let hinst = GetModuleHandleW(null());
         let class = wide("BashtabWindow");
