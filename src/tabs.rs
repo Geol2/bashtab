@@ -20,6 +20,7 @@ use windows_sys::Win32::UI::WindowsAndMessaging::*;
 use crate::app::*;
 use crate::closing::close_panes;
 use crate::commands::*;
+use crate::diff_view::{self, DiffView};
 use crate::folders::*;
 use crate::github_view;
 use crate::layout::*;
@@ -91,12 +92,13 @@ pub(crate) struct Tab {
     pub(crate) ys: Vec<f32>, // per column, where its two panes meet (empty = halves)
     pub(crate) list: Option<(Page, i32)>, // home tab showing a list page, scrolled this far
     pub(crate) home_scroll: i32, // home page; painting keeps it inside the page
+    pub(crate) diff: Option<DiffView>, // shows what changed in a git folder instead of the home page
     pub(crate) pinned: bool, // pinned tabs come first and don't close by accident
 }
 
 impl Tab {
     pub(crate) fn home() -> Tab {
-        Tab { panes: Vec::new(), focus: 0, xs: Vec::new(), ys: Vec::new(), list: None, home_scroll: 0, pinned: false }
+        Tab { panes: Vec::new(), focus: 0, xs: Vec::new(), ys: Vec::new(), list: None, home_scroll: 0, diff: None, pinned: false }
     }
     pub(crate) fn is_home(&self) -> bool {
         self.panes.is_empty()
@@ -113,7 +115,7 @@ impl Tab {
     }
     pub(crate) fn title(&self) -> &str {
         match self.pane() {
-            None => "홈",
+            None => self.diff.as_ref().map_or("홈", |d| &d.title),
             Some(p) if p.title.is_empty() => p.profile.label(),
             Some(p) => &p.title,
         }
@@ -513,6 +515,7 @@ pub(crate) fn activate(i: usize) {
     focus_active();
     refresh();
     github_view::shown();
+    diff_view::reload();
 }
 
 pub(crate) fn spawn_default_wsl() {
@@ -572,6 +575,10 @@ pub(crate) fn close_tab(i: usize) {
     let a = app();
     let Some(t) = a.tabs.get_mut(i) else { return };
     if t.is_home() {
+        // back to the terminal it was opened from
+        if t.diff.is_some() && i == a.active && i > 0 {
+            a.active -= 1;
+        }
         remove_tab(i);
     } else {
         let pids: Vec<u32> = t.panes.iter().map(|p| p.child.id()).collect();

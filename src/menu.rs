@@ -9,6 +9,7 @@ use windows_sys::Win32::UI::WindowsAndMessaging::*;
 
 use crate::app::*;
 use crate::closing::close_panes;
+use crate::diff_view;
 use crate::folders::*;
 use crate::hiware;
 use crate::layout::*;
@@ -42,6 +43,7 @@ const MENU_PANE_EVEN: usize = 17;
 const MENU_OPTIONS: usize = 18;
 pub(crate) const MENU_CONVERT: usize = 19; // MENU_CONVERT + index into Tool::ALL
 const MENU_PIN: usize = 30;
+pub(crate) const MENU_DIFF: usize = 40;
 const MENU_SSH_OPEN: usize = 31;
 const MENU_SFTP: usize = 32;
 const MENU_SSH_ADD: usize = 33;
@@ -210,6 +212,10 @@ pub(crate) fn tab_menu(i: usize) {
     if !folders.is_empty() {
         items.push((0, String::new()));
     }
+    if diff_view::tab_folder(t).is_some() {
+        items.push((MENU_DIFF, "변경 내용 보기 (git)".into()));
+        items.push((0, String::new()));
+    }
     if !t.is_home() {
         split_menu_items(&mut items, t);
         items.push((0, String::new()));
@@ -236,6 +242,7 @@ pub(crate) fn tab_menu(i: usize) {
                 }
             }
         }
+        MENU_DIFF => diff_view::open_for_tab(i),
         MENU_CLOSE => close_tab(i),
         MENU_PIN => toggle_pin(i),
         c if split_cmd(i, c) => {}
