@@ -1,6 +1,7 @@
-//! What changed in a git folder since its last commit, read with `git diff`
-//! and put side by side. Only reads: nothing here changes the repository.
-//! Everything that starts git runs on a worker thread.
+//! What changed in a git or svn folder since its last commit, and what each
+//! commit changed, put side by side. Only reads: nothing here changes the
+//! repository. This file has what both share and git; svn.rs has svn.
+//! Everything that starts them runs on a worker thread.
 
 use std::io::Read;
 use std::ops::Range;
@@ -14,17 +15,46 @@ use windows_sys::Win32::Globalization::{MultiByteToWideChar, CP_ACP};
 use windows_sys::Win32::System::Threading::CREATE_NO_WINDOW;
 
 use crate::repos;
+use crate::svn;
 
 pub type Env = Vec<(String, String)>;
 
 const TIMEOUT: Duration = Duration::from_secs(60);
 /// More than this from git, or from new files together, is not shown.
-const MAX_BYTES: usize = 8 << 20;
+pub(crate) const MAX_BYTES: usize = 8 << 20;
 const MAX_NEW_FILE: u64 = 1 << 20;
-const MAX_FILES: usize = 2000;
+pub(crate) const MAX_FILES: usize = 2000;
 const MAX_LINE: usize = 2000; // characters
 const TAB: usize = 4;
 const TOO_BIG: &str = "너무 커서 여기에는 보여 드리지 않아요";
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Vcs {
+    Git,
+    Svn,
+}
+
+/// A commit, or a revision of svn.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Commit {
+    pub id: String,
+    pub author: String,
+    pub date: String, // "2026-12-31 09:05", local time
+    pub message: String,
+}
+
+impl Commit {
+    pub fn title(&self) -> &str {
+        self.message.lines().map(str::trim).find(|l| !l.is_empty()).unwrap_or("(메시지 없음)")
+    }
+    /// The number people use: "r123" or the first letters of git's.
+    pub fn short(&self, vcs: Vcs) -> String {
+        match vcs {
+            Vcs::Git => self.id.chars().take(7).collect(),
+            Vcs::Svn => format!("r{}", self.id),
+        }
+    }
+}
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Kind {
@@ -58,6 +88,13 @@ pub struct File {
     pub removed: usize,
     pub rows: Vec<Row>,
     pub note: String, // why there are no rows, or what they don't show
+    pub(crate) seen: bool, // had a part of its own in the output
+}
+
+impl File {
+    pub(crate) fn new(kind: Kind, path: &str, old: &str) -> File {
+        File { kind, path: path.into(), old: old.into(), added: 0, removed: 0, rows: Vec::new(), note: String::new(), seen: false }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -66,6 +103,64 @@ pub struct Diff {
     pub branch: String,
     pub files: Vec<File>,
     pub more: usize, // files left out
+}
+
+/// What keeps the versions of `dir`: the nearest folder up from it tells.
+pub fn vcs_of(dir: &Path) -> Option<(Vcs, PathBuf)> {
+    dir.ancestors().find_map(|d| {
+        let vcs = if d.join(".git").exists() {
+            Vcs::Git
+        } else if d.join(".svn").is_dir() {
+            Vcs::Svn
+        } else {
+            return None;
+        };
+        Some((vcs, d.to_path_buf()))
+    })
+}
+
+/// What reads a folder: the programs are looked up in `env`.
+pub struct Reader {
+    pub mintty: String,
+    pub env: Env,
+    pub dir: String,
+}
+
+impl Reader {
+    fn git(&self) -> Result<PathBuf, String> {
+        find_git(&self.mintty, &self.env).ok_or_else(|| "git을 찾지 못했어요".into())
+    }
+
+    fn svn(&self) -> Result<Option<(PathBuf, PathBuf)>, String> {
+        match vcs_of(Path::new(&self.dir)) {
+            Some((Vcs::Svn, root)) => Ok(Some((svn::find(&self.env)?, root))),
+            _ => Ok(None), // git also knows folders without a .git, and says what is wrong
+        }
+    }
+
+    /// Changes not committed yet.
+    pub fn now(&self) -> Result<Diff, String> {
+        match self.svn()? {
+            Some((exe, root)) => svn::read(&exe, &self.env, &root),
+            None => read(&self.git()?, &self.env, &self.dir),
+        }
+    }
+
+    /// The last `limit` commits, the newest first.
+    pub fn log(&self, limit: usize) -> Result<Vec<Commit>, String> {
+        match self.svn()? {
+            Some((exe, root)) => svn::log(&exe, &self.env, &root, limit),
+            None => log(&self.git()?, &self.env, &self.dir, limit),
+        }
+    }
+
+    /// What one commit changed.
+    pub fn commit(&self, id: &str) -> Result<Diff, String> {
+        match self.svn()? {
+            Some((exe, root)) => svn::commit(&exe, &self.env, &root, id),
+            None => commit(&self.git()?, &self.env, &self.dir, id),
+        }
+    }
 }
 
 /// The git that comes with this mintty, or else one on the PATH in `env`.
@@ -80,6 +175,45 @@ pub fn find_git(mintty: &str, env: &Env) -> Option<PathBuf> {
         .find(|p| p.is_file())
 }
 
+/// No programs named in the repository's settings; -z: names as they are.
+const DIFF: [&str; 13] = [
+    "diff", "--raw", "-p", "-z", "-M", "-U5", "--no-color", "--no-ext-diff", "--no-textconv", "--no-relative",
+    "--submodule=short", "--src-prefix=a/", "--dst-prefix=b/",
+];
+
+/// The commits that lead to the one checked out.
+fn log(git: &Path, env: &Env, dir: &str, limit: usize) -> Result<Vec<Commit>, String> {
+    let git = |args: &[&str]| run(git, env, dir, args);
+    git(&["rev-parse", "--show-toplevel"])?;
+    if git(&["rev-parse", "--quiet", "--verify", "HEAD"]).is_err() {
+        return Ok(Vec::new());
+    }
+    let format = "--format=%H%x1f%an%x1f%ad%x1f%B";
+    let (out, _) = git(&["log", "-z", "-n", &limit.to_string(), "--no-show-signature", "--no-color", "--date=format-local:%Y-%m-%d %H:%M", format])?;
+    let one = |c: &[u8]| {
+        let c = decode(c);
+        let mut f = c.splitn(4, '\x1f').map(|s| s.trim().to_string());
+        Some(Commit { id: f.next()?, author: f.next()?, date: f.next()?, message: f.next()? })
+    };
+    Ok(out.split(|&b| b == 0).filter_map(one).collect())
+}
+
+/// What a commit changed; for a merge, what it brought into the branch.
+fn commit(git: &Path, env: &Env, dir: &str, id: &str) -> Result<Diff, String> {
+    let git = |args: &[&str]| run(git, env, dir, args);
+    let parent = format!("{id}^1");
+    let base = if git(&["rev-parse", "--quiet", "--verify", &parent]).is_ok() {
+        parent
+    } else {
+        String::from_utf8_lossy(&git(&["hash-object", "-t", "tree", "--stdin"])?.0).trim().to_string()
+    };
+    let (out, cut) = git(&[&DIFF[..], &[&base, id, "--"]].concat())?;
+    let mut files = parse(&out, cut);
+    let more = files.len().saturating_sub(MAX_FILES);
+    files.truncate(MAX_FILES);
+    Ok(Diff { root: dir.into(), branch: String::new(), files, more })
+}
+
 /// Everything that is different from the last commit in the repository `dir`
 /// is in: staged or not, and files git doesn't know yet.
 pub fn read(git: &Path, env: &Env, dir: &str) -> Result<Diff, String> {
@@ -92,11 +226,7 @@ pub fn read(git: &Path, env: &Env, dir: &str) -> Result<Diff, String> {
     } else {
         String::from_utf8_lossy(&git(&root, &["hash-object", "-t", "tree", "--stdin"])?.0).trim().to_string()
     };
-    // no programs named in the repository's settings; -z: names as they are
-    let (out, cut) = git(&root, &[
-        "diff", "--raw", "-p", "-z", "-M", "-U5", "--no-color", "--no-ext-diff", "--no-textconv", "--no-relative",
-        "--submodule=short", "--src-prefix=a/", "--dst-prefix=b/", &base, "--",
-    ])?;
+    let (out, cut) = git(&root, &[&DIFF[..], &[&base, "--"]].concat())?;
     let mut files = parse(&out, cut);
     let (names, _) = git(&root, &["ls-files", "--others", "--exclude-standard", "-z"])?;
     let mut budget = MAX_BYTES;
@@ -112,8 +242,13 @@ pub fn read(git: &Path, env: &Env, dir: &str) -> Result<Diff, String> {
 
 /// Output of git, and whether it was cut short.
 fn run(git: &Path, env: &Env, dir: &str, args: &[&str]) -> Result<(Vec<u8>, bool), String> {
-    let mut child = Command::new(git)
-        .args(["--no-pager", "--no-optional-locks", "-c", "core.fsmonitor=false", "-c", "core.quotepath=false"])
+    let first = ["--no-pager", "--no-optional-locks", "-c", "core.fsmonitor=false", "-c", "core.quotepath=false"];
+    start(git, env, Path::new(dir), &[&first, args].concat()).map_err(|e| failure(&e))
+}
+
+/// Run git or svn. An error is what it printed, or a sentence of ours.
+pub(crate) fn start(exe: &Path, env: &Env, dir: &Path, args: &[&str]) -> Result<(Vec<u8>, bool), String> {
+    let mut child = Command::new(exe)
         .args(args)
         .current_dir(dir)
         .env_clear()
@@ -124,7 +259,7 @@ fn run(git: &Path, env: &Env, dir: &str, args: &[&str]) -> Result<(Vec<u8>, bool
         .stderr(Stdio::piped())
         .creation_flags(CREATE_NO_WINDOW)
         .spawn()
-        .map_err(|_| "git을 실행하지 못했어요".to_string())?;
+        .map_err(|_| "프로그램을 실행하지 못했어요".to_string())?;
     // read both while it runs: it stops when a pipe is full
     let (send, receive) = mpsc::channel();
     let out = child.stdout.take();
@@ -141,7 +276,7 @@ fn run(git: &Path, env: &Env, dir: &str, args: &[&str]) -> Result<(Vec<u8>, bool
         if let Some(mut p) = err {
             let _ = p.read_to_end(&mut buf);
         }
-        String::from_utf8_lossy(&buf).into_owned()
+        decode(&buf)
     });
     let out = receive.recv_timeout(TIMEOUT);
     let cut = out.as_ref().is_ok_and(|o| o.len() > MAX_BYTES);
@@ -149,26 +284,30 @@ fn run(git: &Path, env: &Env, dir: &str, args: &[&str]) -> Result<(Vec<u8>, bool
         let _ = child.kill();
     }
     let status = child.wait().map_err(|e| e.to_string())?;
-    let out = out.map_err(|_| "git의 응답이 너무 늦어요".to_string())?;
+    let out = out.map_err(|_| "응답이 너무 늦어요".to_string())?;
     if cut || status.success() {
         return Ok((out, cut));
     }
-    Err(failure(&err.join().unwrap_or_default()))
+    Err(err.join().unwrap_or_default())
 }
 
 fn failure(err: &str) -> String {
     if err.contains("not a git repository") {
-        return "이 폴더는 git으로 관리하는 폴더가 아니에요".into();
+        return "이 폴더는 git이나 svn으로 관리하는 폴더가 아니에요".into();
     }
     if err.contains("dubious ownership") {
         return "폴더의 주인이 달라서 git이 열지 않았어요. 터미널에서 git status를 실행하면 푸는 방법이 나와요".into();
     }
+    other_failure(err)
+}
+
+pub(crate) fn other_failure(err: &str) -> String {
     let line = err.lines().map(str::trim).find(|l| !l.is_empty()).unwrap_or("알 수 없는 오류");
     format!("변경 내용을 읽지 못했어요: {}", line.chars().filter(|c| !c.is_control()).take(200).collect::<String>())
 }
 
 /// Older Korean files are in the system's code page instead of UTF-8.
-fn decode(bytes: &[u8]) -> String {
+pub(crate) fn decode(bytes: &[u8]) -> String {
     if let Ok(s) = std::str::from_utf8(bytes) {
         return s.to_string();
     }
@@ -290,14 +429,32 @@ fn parse(out: &[u8], cut: bool) -> Vec<File> {
             }
             continue;
         }
-        files.push(File { kind, path, old, added: 0, removed: 0, rows: Vec::new(), note: String::new() });
+        files.push(File::new(kind, &path, &old));
     }
 
-    let mut seen = vec![false; files.len()];
+    patch(rest, cut, &mut files, |l, at, files| {
+        l.starts_with(b"diff --git ").then(|| {
+            let l = String::from_utf8_lossy(l);
+            let named = |f: &File| l == format!("diff --git a/{} b/{}", f.old, f.path);
+            let next = at.map_or(0, |i| i + 1);
+            files.iter().position(named).or((next < files.len()).then_some(next))
+        })
+    });
+    // git leaves out files that turn out to be the same
+    files.retain(|f| f.seen || cut || f.kind != Kind::Changed);
+    for f in &mut files {
+        explain(f, cut);
+    }
+    files
+}
+
+/// Read the lines of a patch into `files`. `head` gets each line between the
+/// parts and the file so far; for a line that starts a file it returns which.
+pub(crate) fn patch(out: &[u8], cut: bool, files: &mut Vec<File>, head: impl Fn(&[u8], Option<usize>, &mut Vec<File>) -> Option<Option<usize>>) {
     let mut at: Option<usize> = None;
     let mut b = Builder::new();
     let (mut left, mut right) = (0, 0); // lines to come in this part
-    let mut lines = rest.split(|&b| b == b'\n').peekable();
+    let mut lines = out.split(|&b| b == b'\n').peekable();
     while let Some(l) = lines.next() {
         if cut && lines.peek().is_none() {
             break; // half a line
@@ -325,14 +482,10 @@ fn parse(out: &[u8], cut: bool) -> Vec<File> {
             if left == 0 && right == 0 {
                 b.flush(f);
             }
-        } else if l.starts_with(b"diff --git ") {
-            // git leaves out files that turn out to be the same
-            let l = String::from_utf8_lossy(l);
-            let named = |f: &File| l == format!("diff --git a/{} b/{}", f.old, f.path);
-            let next = at.map_or(0, |i| i + 1);
-            at = files.iter().position(named).or((next < files.len()).then_some(next));
+        } else if let Some(i) = head(l, at, files) {
+            at = i;
             if let Some(i) = at {
-                seen[i] = true;
+                files[i].seen = true;
             }
         } else if let (Some((from, n, to, m)), Some(i)) = (hunk(l), at) {
             let f = &mut files[i];
@@ -341,9 +494,9 @@ fn parse(out: &[u8], cut: bool) -> Vec<File> {
                 f.rows.push(Row::Skip);
             }
             (b.old_no, b.new_no, left, right) = (from, to, n, m);
-        } else if l.starts_with(b"Binary files ") {
+        } else if l.starts_with(b"Binary files ") || l.starts_with(b"Cannot display: ") {
             if let Some(i) = at {
-                files[i].note = "글자로 된 파일이 아니라서 내용을 비교할 수 없어요".into();
+                files[i].note = BINARY.into();
             }
         }
     }
@@ -353,16 +506,12 @@ fn parse(out: &[u8], cut: bool) -> Vec<File> {
             files[i].note = "너무 커서 앞부분만 보여 드려요".into();
         }
     }
-    let mut seen = seen.into_iter();
-    files.retain(|f| seen.next().unwrap_or(true) || cut || f.kind != Kind::Changed);
-    for f in &mut files {
-        explain(f, cut);
-    }
-    files
 }
 
+pub(crate) const BINARY: &str = "글자로 된 파일이 아니라서 내용을 비교할 수 없어요";
+
 /// Say what happened to a file when its lines don't.
-fn explain(f: &mut File, cut: bool) {
+pub(crate) fn explain(f: &mut File, cut: bool) {
     if !f.note.is_empty() {
         return;
     }
@@ -383,11 +532,11 @@ fn explain(f: &mut File, cut: bool) {
     }
 }
 
-/// A file git doesn't know yet: all of it is new.
-fn new_file(root: &str, name: &str, budget: &mut usize) -> File {
-    let mut f = File { kind: Kind::New, path: name.into(), old: name.into(), added: 0, removed: 0, rows: Vec::new(), note: String::new() };
+/// A file not under version control yet: all of it is new.
+pub(crate) fn new_file(root: &str, name: &str, budget: &mut usize) -> File {
+    let mut f = File::new(Kind::New, name, name);
     if name.ends_with('/') {
-        f.note = "안에 다른 git 저장소가 있는 폴더예요".into();
+        f.note = "안에 다른 저장소가 있는 폴더예요".into();
         return f;
     }
     let path = Path::new(root).join(name.replace('/', "\\"));
@@ -420,10 +569,10 @@ fn new_file(root: &str, name: &str, budget: &mut usize) -> File {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
-    fn show(f: &File) -> Vec<String> {
+    pub(crate) fn show(f: &File) -> Vec<String> {
         let side = |s: &Option<Side>| s.as_ref().map_or("-".into(), |s| format!("{}:{}", s.no, s.text));
         let row = |r: &Row| match r {
             Row::Skip => "~".into(),
@@ -498,11 +647,11 @@ mod tests {
     fn reads_a_repository() {
         let Some(git) = std::env::var_os("BASHTAB_TEST_GIT").map(PathBuf::from) else { return };
         let env: Env = std::env::vars().collect();
-        let dir = std::env::temp_dir().join(format!("bashtab-diff-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
+        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap();
+        let dir = std::env::temp_dir().join(format!("bashtab-diff-{}", now.as_nanos()));
         std::fs::create_dir_all(dir.join("안쪽")).unwrap();
         let d = dir.to_string_lossy().into_owned();
-        assert!(read(&git, &env, &d).unwrap_err().contains("git으로 관리"));
+        assert!(read(&git, &env, &d).unwrap_err().contains("관리하는 폴더가 아니"));
         let g = |args: &[&str]| run(&git, &env, &d, args).unwrap();
         g(&["init", "-q"]);
         for (k, v) in [("user.name", "t"), ("user.email", "t@example.com"), ("core.autocrlf", "false")] {
@@ -530,6 +679,14 @@ mod tests {
         let want = [("bin", Kind::New), ("gone", Kind::Deleted), ("staged", Kind::New), ("안쪽/new.txt", Kind::New), ("한 글.txt", Kind::Changed)];
         assert_eq!(names(&now), want.map(|(n, k)| (n.to_string(), k)));
         assert_eq!(show(&now.files[4]), ["1=1 1", "2:2 > 2:two", "3=3 3"]);
+        g(&["add", "."]);
+        g(&["commit", "-qm", "둘째 커밋\n\n자세한 설명"]);
+        let commits = log(&git, &env, &inside, 10).unwrap();
+        assert_eq!(commits.iter().map(Commit::title).collect::<Vec<_>>(), ["둘째 커밋", "a"]);
+        assert!(commits[0].message.ends_with("자세한 설명") && commits[0].author == "t" && commits[0].date.len() == 16);
+        let old = commit(&git, &env, &inside, &commits[0].id).unwrap();
+        assert_eq!((old.files.len(), show(old.files.iter().find(|f| f.path == "한 글.txt").unwrap())), (5, show(&now.files[4])));
+        assert_eq!(names(&commit(&git, &env, &d, &commits[1].id).unwrap()).len(), 3);
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
