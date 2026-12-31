@@ -3,89 +3,75 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>bashtab — Git Bash 전용 탭 터미널</title>
-  <meta name="description" content="Git Bash를 탭으로. 진짜 mintty를 그대로 담은 950KB짜리 Windows 탭 터미널." />
-  <meta property="og:title" content="bashtab — Git Bash 전용 탭 터미널" />
-  <meta property="og:description" content="Git Bash를 탭으로. 진짜 mintty를 그대로 담은 950KB짜리 Windows 탭 터미널." />
+  <title>bashtab: Git Bash 전용 탭 터미널</title>
+  <meta name="description" content="Git Bash를 탭으로. 진짜 mintty를 그대로 담은 1.3MB짜리 Windows 탭 터미널." />
+  <meta name="theme-color" content="#f14e32" />
+  <meta property="og:title" content="bashtab: Git Bash 전용 탭 터미널" />
+  <meta property="og:description" content="Git Bash를 탭으로. 진짜 mintty를 그대로 담은 1.3MB짜리 Windows 탭 터미널." />
   <link rel="icon" href="icon.png" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+KR:wght@400;600;700&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet" />
   <style>
+    /* 색은 앱(src/paint.rs)과 같은 값 */
     :root {
-      --bg: #0d0d0f;
-      --bg-2: #141417;
-      --line: #26262b;
-      --fg: #ececf1;
-      --dim: #9a9aa5;
+      --frame: #17171a;
+      --surface: #1d1d21;
+      --tile: #25252b;
+      --selected: #2c2c33;
+      --line: #303036;
+      --fg: #f0f0f0;
+      --soft: #a6a6ae;
       --accent: #f14e32;
       --accent-2: #ff7a5c;
+      --on-accent: #0e0e10;
       --green: #23d18b;
       --magenta: #d670d6;
       --yellow: #e5c07b;
       --cyan: #29b8db;
-      --mono: 'JetBrains Mono', Consolas, 'D2Coding', monospace;
-      --sans: 'Pretendard', -apple-system, 'Segoe UI', 'Malgun Gothic', sans-serif;
+      --mono: 'JetBrains Mono', Consolas, 'D2Coding', 'IBM Plex Sans KR', monospace;
+      --sans: 'IBM Plex Sans KR', 'Malgun Gothic', sans-serif;
     }
     * { box-sizing: border-box; }
     html { scroll-behavior: smooth; }
     body {
-      margin: 0;
-      background: var(--bg);
-      color: var(--fg);
-      font-family: var(--sans);
-      line-height: 1.6;
+      margin: 0; background: var(--frame); color: var(--fg);
+      font: 400 17px/1.7 var(--sans); word-break: keep-all; overflow-wrap: break-word;
       -webkit-font-smoothing: antialiased;
     }
-    a { color: inherit; }
-    .wrap { max-width: 1040px; margin: 0 auto; padding: 0 20px; }
+    a { color: inherit; text-underline-offset: 3px; }
+    :focus-visible { outline: 2px solid var(--accent-2); outline-offset: 3px; }
+    .wrap { max-width: 1120px; margin: 0 auto; padding: 0 24px; }
+    h1, h2, h3 { text-wrap: balance; }
+    p { text-wrap: pretty; }
 
-    /* nav */
-    nav { display: flex; align-items: center; justify-content: space-between; padding: 20px 0; }
+    /* 주황색 면은 앱 창의 가운데쯤에서 끝난다 */
+    .hero { background: linear-gradient(var(--accent) calc(100% - 270px), var(--frame) 0); color: var(--on-accent); }
+    .hero > .wrap > :not(.window) :focus-visible { outline-color: var(--on-accent); }
+    nav { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 20px 0; }
     .brand { display: flex; align-items: center; gap: 10px; font-family: var(--mono); font-weight: 600; font-size: 18px; text-decoration: none; }
-    .brand img { width: 26px; height: 26px; }
-    nav .links { display: flex; gap: 20px; font-size: 14px; color: var(--dim); }
-    nav .links a { text-decoration: none; }
-    nav .links a:hover { color: var(--fg); }
-
-    /* hero */
-    .hero { text-align: center; padding: 64px 0 40px; position: relative; }
-    .hero::before {
-      content: ''; position: absolute; inset: -40px 0 auto; height: 420px; z-index: -1;
-      background: radial-gradient(600px 260px at 50% 30%, rgba(241, 78, 50, 0.18), transparent 70%);
-    }
-    .pill {
-      display: inline-flex; gap: 8px; align-items: center;
-      padding: 4px 12px; border: 1px solid var(--line); border-radius: 999px;
-      font-size: 13px; color: var(--dim); background: var(--bg-2);
-    }
-    .pill b { color: var(--accent-2); font-weight: 600; }
-    h1 { font-size: clamp(36px, 7vw, 64px); line-height: 1.1; margin: 20px 0 16px; letter-spacing: -0.02em; }
-    h1 .tab { font-family: var(--mono); color: var(--accent); }
-    .lead { font-size: clamp(16px, 2.4vw, 19px); color: var(--dim); max-width: 620px; margin: 0 auto 32px; }
-    .cta { display: flex; gap: 12px; justify-content: center; flex-wrap: wrap; }
+    .brand img { width: 28px; height: 28px; }
+    nav .links { display: flex; gap: 24px; font-size: 15px; font-weight: 600; }
+    nav .links a { text-decoration: none; padding: 8px 0; }
+    nav .links a:hover { text-decoration: underline; }
+    .intro { display: grid; grid-template-columns: 1.15fr 1fr; gap: 32px 56px; align-items: end; padding: 64px 0 56px; }
+    h1 { margin: 0; font-size: clamp(44px, 7.4vw, 84px); line-height: 1.24; font-weight: 700; letter-spacing: -0.03em; }
+    h1 .tab { display: inline-block; line-height: 1.16; margin-right: .06em; padding: 0 .2em; border-radius: .16em; background: var(--on-accent); color: var(--fg); }
+    .lead { margin: 0 0 24px; font-size: 19px; line-height: 1.65; }
+    .cta { display: flex; flex-wrap: wrap; gap: 12px 24px; align-items: center; }
     .btn {
-      display: inline-flex; align-items: center; gap: 10px;
-      padding: 14px 24px; border-radius: 10px; font-weight: 600; font-size: 16px;
-      text-decoration: none; transition: transform .15s, background .15s, border-color .15s;
+      display: inline-flex; align-items: center; gap: 10px; min-height: 52px; padding: 0 24px; border-radius: 10px;
+      background: var(--on-accent); color: var(--fg); font-weight: 600; font-size: 17px; text-decoration: none; transition: background .15s;
     }
-    .btn:hover { transform: translateY(-1px); }
-    .btn-primary { background: var(--accent); color: #fff; box-shadow: 0 8px 30px rgba(241, 78, 50, .35); }
-    .btn-primary:hover { background: var(--accent-2); }
-    .btn-ghost { border: 1px solid var(--line); background: var(--bg-2); }
-    .btn-ghost:hover { border-color: #3a3a42; }
-    .btn svg { width: 18px; height: 18px; }
-    .meta { margin-top: 14px; font-size: 13px; color: var(--dim); }
-    .meta a { color: var(--fg); }
+    .btn:hover { background: #2c2c33; }
+    .btn svg, .src svg { width: 18px; height: 18px; flex: none; }
+    .src { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; font-weight: 600; }
+    .meta { margin: 16px 0 0; font-size: 15px; }
 
-    /* mock window */
-    .window {
-      margin: 56px auto 0; max-width: 900px; text-align: left;
-      border: 1px solid var(--line); border-radius: 12px; overflow: hidden;
-      background: #000; box-shadow: 0 30px 80px rgba(0, 0, 0, .6);
-    }
+    .window { border-radius: 12px; overflow: hidden; background: #000; border: 1px solid var(--line); color: var(--fg); }
     /* tabs float in the title bar, like the app */
     .tabbar { display: flex; align-items: center; gap: 4px; height: 48px; padding: 0 0 0 8px; background: #17171a; overflow: hidden; }
+    .tabbar [role=tablist] { display: flex; gap: 4px; min-width: 0; }
     .tabbar button {
       all: unset; cursor: pointer; display: flex; align-items: center; gap: 9px;
       width: 172px; min-width: 0; height: 34px; padding: 0 12px; font-size: 13px; color: #a6a6ae;
@@ -116,8 +102,8 @@
     .home .menu .opt { margin-top: auto; }
     .home .page { flex: 1; min-width: 0; padding: 24px 28px 18px; background: #1d1d21; border-radius: 16px 0 0 0; }
     .home .head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; }
-    .home h4 { margin: 0; font-size: 22px; line-height: 32px; font-weight: 600; }
-    .home h5 { margin: 18px 0 4px; font-size: 13px; line-height: 20px; font-weight: 600; }
+    .home .h4 { margin: 0; font-size: 22px; line-height: 32px; font-weight: 600; }
+    .home .h5 { margin: 18px 0 4px; font-size: 13px; line-height: 20px; font-weight: 600; }
     .home .shells { display: flex; gap: 8px; }
     .home .shell { display: flex; align-items: center; gap: 9px; height: 36px; padding: 0 13px; border-radius: 9px; background: #25252b; font-size: 13px; font-weight: 600; }
     .home .shell i { width: 8px; height: 8px; border-radius: 50%; background: var(--accent); }
@@ -141,47 +127,116 @@
     .g { color: var(--green); } .m { color: var(--magenta); } .y { color: var(--yellow); } .c { color: var(--cyan); } .r { color: #f14c4c; } .d { color: #777; }
     .cursor { display: inline-block; width: 8px; height: 1.1em; vertical-align: -2px; background: #ccc; animation: blink 1s steps(1) infinite; }
     @keyframes blink { 50% { opacity: 0; } }
+    .hint { margin: 14px 0 0; font-size: 15px; color: var(--soft); }
 
-    /* sections */
-    section { padding: 88px 0 0; }
-    h2 { font-size: clamp(26px, 4vw, 34px); margin: 0 0 12px; letter-spacing: -0.01em; }
-    .sub { color: var(--dim); margin: 0 0 36px; }
-    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 16px; }
-    .card { background: var(--bg-2); border: 1px solid var(--line); border-radius: 12px; padding: 22px; }
-    .card .num { font-family: var(--mono); font-size: 28px; font-weight: 600; color: var(--accent-2); line-height: 1.2; }
-    .card h3 { margin: 10px 0 6px; font-size: 17px; }
-    .card p { margin: 0; color: var(--dim); font-size: 14.5px; }
+    section.wrap { padding-top: 112px; }
+    h2 { margin: 0; font-size: clamp(30px, 4.2vw, 46px); line-height: 1.25; font-weight: 700; letter-spacing: -0.02em; }
+    h3 { margin: 0; font-size: 20px; line-height: 1.45; font-weight: 600; }
+    .body { max-width: 62ch; color: #c8c8ce; }
+    .body p { margin: 0 0 16px; }
+    .body p:last-child { margin: 0; }
+    .body b { color: var(--fg); font-weight: 600; }
+    code { font-family: var(--mono); font-size: .88em; color: var(--fg); }
+    .duo { display: grid; grid-template-columns: 1fr 1.15fr; gap: 24px 56px; }
+    .top { display: grid; grid-template-columns: 1fr 1fr; gap: 16px 56px; align-items: end; margin-bottom: 36px; }
 
-    table { width: 100%; border-collapse: collapse; font-size: 15px; }
-    th, td { padding: 12px 4px; border-bottom: 1px solid var(--line); }
-    th { text-align: left; font-size: 13px; font-weight: 600; color: var(--dim); }
-    td:last-child { color: var(--dim); }
-    kbd {
-      font-family: var(--mono); font-size: 12.5px; padding: 3px 8px; border-radius: 6px;
-      background: #1c1c21; border: 1px solid #33333b; border-bottom-width: 2px; white-space: nowrap;
+    /* 명령 찾기: 앱의 명령 패널처럼 동작한다 */
+    .band { margin-top: 112px; padding: 96px 0; background: var(--surface); }
+    .find { display: grid; grid-template-columns: 1fr 380px; }
+    .find .term { min-height: 0; padding: 18px; }
+    .panel { height: 500px; overflow-y: auto; padding: 12px; background: #202020; border-left: 1px solid var(--line); scrollbar-color: #505054 transparent; }
+    .panel input {
+      width: 100%; height: 44px; padding: 0 14px; border: 1px solid #5a5a62; border-radius: 6px;
+      background: #0e0e10; color: var(--fg); font: 400 16px var(--sans);
     }
-
-    .steps { counter-reset: s; display: grid; gap: 14px; }
-    .step { display: flex; gap: 16px; align-items: flex-start; }
-    .step::before {
-      counter-increment: s; content: counter(s); flex: none;
-      width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center;
-      background: var(--bg-2); border: 1px solid var(--line); font-family: var(--mono); font-size: 14px; color: var(--accent-2);
+    .panel input::placeholder { color: var(--soft); opacity: 1; }
+    .panel input:focus-visible { outline-offset: 0; }
+    .panel .note { margin: 10px 4px; font-size: 14px; color: var(--soft); }
+    .hit { all: unset; box-sizing: border-box; cursor: pointer; display: block; width: 100%; margin-bottom: 8px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 6px; background: #1c1c20; font-size: 14px; line-height: 1.55; color: var(--soft); }
+    .hit:hover { background: #28282e; }
+    .hit:focus-visible { outline: 2px solid var(--accent-2); outline-offset: -2px; }
+    .hit b, .hit code, .hit em { display: block; }
+    .hit b { font-size: 15px; font-weight: 600; color: var(--fg); }
+    .hit code { font-size: 12.5px; color: #c8c8ce; word-break: break-all; }
+    .hit em { font-style: normal; color: var(--accent-2); }
+    .tries { display: flex; flex-wrap: wrap; gap: 8px; margin: 24px 0 28px; }
+    .tries button, .count button {
+      cursor: pointer; min-height: 44px; padding: 0 16px; border: 0; border-radius: 9px;
+      background: var(--selected); color: var(--fg); font: 600 15px var(--sans); transition: background .15s;
     }
-    .step p { margin: 3px 0 0; }
-    .step p small { color: var(--dim); }
-    code { font-family: var(--mono); font-size: .9em; background: #1c1c21; padding: 2px 6px; border-radius: 5px; }
-    .cmd {
-      margin: 0; padding: 16px 18px; border-radius: 10px; overflow-x: auto;
-      background: var(--bg-2); border: 1px solid var(--line);
-      font-family: var(--mono); font-size: 13.5px; line-height: 1.7; color: var(--fg);
+    .tries button:hover, .count button:hover { background: #3a3a43; }
+
+    /* 변경 내용 보기 */
+    .diff { display: grid; grid-template-columns: 1fr 1fr; background: var(--surface); font: 400 13.5px/26px var(--mono); }
+    .diff > div { min-width: 0; padding-bottom: 14px; overflow-x: auto; }
+    .diff h3 { position: sticky; left: 0; padding: 14px 18px 10px; font: 600 15px/24px var(--sans); }
+    .diff h3 small { margin-left: 8px; font-size: 14px; font-weight: 400; color: var(--soft); }
+    .diff pre { margin: 0; width: max-content; min-width: 100%; font: inherit; }
+    .diff pre span { display: block; height: 26px; padding-right: 18px; color: #c8c8ce; }
+    .diff i { display: inline-block; width: 56px; padding-right: 18px; text-align: right; font-style: normal; color: #8e8e96; }
+    .diff .del { background: #3d1f23; color: var(--fg); }
+    .diff .add { background: #17352a; color: var(--fg); }
+    .diff .del i, .diff .add i { color: inherit; }
+    .diff .none { background: #17171a; }
+    .diff mark { color: inherit; border-radius: 2px; background: #84353a; }
+    .diff .add mark { background: #23694c; }
+
+    /* 화면 나누기 */
+    .count { display: flex; flex-wrap: wrap; gap: 8px; }
+    .count button { min-width: 48px; font-family: var(--mono); }
+    .count button[aria-pressed=true] { background: var(--accent); color: var(--on-accent); }
+    .panes { display: flex; gap: 6px; height: 440px; padding: 6px; background: var(--frame); }
+    .panes div { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
+    .panes pre { flex: 1; min-height: 0; margin: 0; padding: 12px 14px; overflow: hidden; background: #000; color: #ccc; font: 400 13px/1.6 var(--mono); border: 1px solid transparent; }
+    .panes pre.focus { border-color: var(--accent); }
+
+    .more { margin: 40px 0 0; }
+    .more > div { display: grid; grid-template-columns: 260px 1fr; gap: 6px 56px; padding: 26px 0; border-top: 1px solid var(--line); }
+    .more dt { font-size: 20px; line-height: 1.5; font-weight: 600; }
+    .more dd { margin: 0; max-width: 68ch; color: #c8c8ce; }
+
+    table { width: 100%; margin-top: 32px; border-collapse: collapse; font-size: 16px; }
+    th, td { padding: 13px 24px 13px 0; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; font-weight: 400; }
+    tbody th { width: 300px; white-space: nowrap; }
+    td { color: #c8c8ce; }
+    thead th { font-size: 14px; color: var(--soft); }
+    kbd { font: 400 13.5px var(--mono); padding: 3px 8px; border-radius: 5px; background: var(--selected); }
+
+    .ways { display: grid; grid-template-columns: 1fr 1fr; gap: 48px 56px; margin-top: 40px; }
+    .ways > div { min-width: 0; }
+    .ways ol { margin: 16px 0 24px; padding-left: 1.3em; color: #c8c8ce; }
+    .ways li { margin-bottom: 10px; padding-left: 4px; }
+    .ways p { margin: 16px 0; color: #c8c8ce; }
+    .ways .btn { background: var(--accent); color: var(--on-accent); }
+    .ways .btn:hover { background: var(--accent-2); }
+    .cmd { margin: 0; padding: 18px; border-radius: 10px; background: #000; font: 400 14px/1.8 var(--mono); white-space: pre-wrap; word-break: break-word; }
+    .cmd .d { color: #8e8e96; user-select: none; }
+
+    footer { margin-top: 112px; border-top: 1px solid var(--line); color: var(--soft); font-size: 15px; }
+    footer .wrap { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 8px 24px; padding-top: 28px; padding-bottom: 40px; }
+
+    @media (max-width: 860px) {
+      .intro, .duo, .top, .ways { grid-template-columns: 1fr; }
+      .intro { padding: 40px 0; }
+      .find { grid-template-columns: 1fr; }
+      .find .term { min-height: 140px; }
+      .panel { height: 400px; border-left: 0; }
+      .diff { grid-template-columns: 1fr; }
+      .more > div { grid-template-columns: 1fr; }
     }
-
-    .final { text-align: center; padding: 96px 0 0; }
-    footer { margin-top: 96px; padding: 28px 0 40px; border-top: 1px solid var(--line); color: var(--dim); font-size: 13px; display: flex; justify-content: space-between; flex-wrap: wrap; gap: 8px; }
-
     @media (max-width: 640px) {
-      nav .links { gap: 14px; }
+      body { font-size: 16px; }
+      .wrap { padding: 0 18px; }
+      section.wrap { padding-top: 80px; }
+      .band { margin-top: 80px; padding: 72px 0; }
+      nav .links { gap: 16px; }
+      .lead { font-size: 17px; }
+      .panes { height: 380px; }
+      .panes pre { padding: 8px; font-size: 11px; }
+      table, tbody, tr, tbody th, td { display: block; width: auto; }
+      thead { display: none; }
+      tr { padding: 12px 0; border-bottom: 1px solid var(--line); }
+      th, td { padding: 2px 0; border: 0; }
       .tabbar .ctrls, .tabbar .chev { display: none; }
       .tabbar button { width: auto; flex: 1; padding: 0 8px; }
       .tabbar .x { display: none; }
@@ -189,170 +244,173 @@
       .home .menu div { padding: 0; justify-content: center; }
       .home .menu span, .home .menu small { display: none; }
       .home .page { padding: 18px 16px 14px; }
-      .home h4 { font-size: 19px; }
+      .home .h4 { font-size: 19px; }
       .home .tiles { grid-template-columns: 1fr; }
       .home .tile { height: 72px; }
       .home .fav b { width: 48px; }
       .term { font-size: 12px; min-height: 240px; }
     }
+    @media (prefers-reduced-motion: reduce) {
+      html { scroll-behavior: auto; }
+      * { animation: none !important; transition: none !important; }
+    }
   </style>
 </head>
 <body>
-  <div class="wrap">
-    <nav>
-      <a class="brand" href="#"><img src="icon.png" alt="" />bashtab</a>
-      <div class="links">
-        <a href="#features">특징</a>
-        <a href="#shortcuts">단축키</a>
-        <a href="https://github.com/Geol2/bashtab">GitHub</a>
-      </div>
-    </nav>
+  <header class="hero">
+    <div class="wrap">
+      <nav aria-label="주 메뉴">
+        <a class="brand" href="#"><img src="icon.png" alt="" />bashtab</a>
+        <div class="links">
+          <a href="#features">기능</a>
+          <a href="#shortcuts">단축키</a>
+          <a href="#start">설치</a>
+        </div>
+      </nav>
 
-    <header class="hero">
-      <span class="pill"><b>v0.15.1</b> Windows · 무설치 · 950KB</span>
-      <h1>Git Bash를 <span class="tab">[탭]</span>으로.</h1>
-      <p class="lead">평소 쓰던 Git Bash(mintty) 창을 그대로 탭 안에 담았습니다. 새 터미널을 배울 필요 없이, 창 열 개 대신 탭 열 개.</p>
-      <div class="cta">
-        <a class="btn btn-primary" href="https://github.com/Geol2/bashtab/releases/latest/download/bashtab.exe">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m0 0-5-5m5 5 5-5M4 19h16"/></svg>
-          bashtab.exe 다운로드
-        </a>
-        <a class="btn btn-ghost" href="https://github.com/Geol2/bashtab">
-          <svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 .5a11.5 11.5 0 0 0-3.64 22.41c.58.1.79-.25.79-.56v-2c-3.2.7-3.88-1.37-3.88-1.37-.53-1.33-1.28-1.69-1.28-1.69-1.05-.71.08-.7.08-.7 1.16.08 1.77 1.19 1.77 1.19 1.03 1.77 2.71 1.26 3.37.96.1-.75.4-1.26.73-1.55-2.55-.29-5.24-1.28-5.24-5.69 0-1.26.45-2.29 1.19-3.1-.12-.29-.52-1.46.11-3.05 0 0 .97-.31 3.17 1.18a11 11 0 0 1 5.77 0c2.2-1.49 3.17-1.18 3.17-1.18.63 1.59.23 2.76.11 3.05.74.81 1.19 1.84 1.19 3.1 0 4.42-2.7 5.39-5.26 5.68.41.36.78 1.06.78 2.14v3.17c0 .31.21.67.8.56A11.5 11.5 0 0 0 12 .5Z"/></svg>
-          소스 보기
-        </a>
+      <div class="intro">
+        <h1>Git Bash를 <span class="tab">탭</span>으로.</h1>
+        <div>
+          <p class="lead">평소 쓰던 Git Bash 창을 그대로 탭 안에 담았어요. 새 터미널을 배울 필요 없이, 창 열 개 대신 탭 열 개로 일하세요.</p>
+          <div class="cta">
+            <a class="btn" href="https://github.com/Geol2/bashtab/releases/latest/download/bashtab.exe"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m0 0-5-5m5 5 5-5M4 19h16"/></svg>bashtab.exe 받기</a>
+            <a class="src" href="https://github.com/Geol2/bashtab"><svg aria-hidden="true" viewBox="0 0 24 24" fill="currentColor"><path d="M12 .5a11.5 11.5 0 0 0-3.64 22.41c.58.1.79-.25.79-.56v-2c-3.2.7-3.88-1.37-3.88-1.37-.53-1.33-1.28-1.69-1.28-1.69-1.05-.71.08-.7.08-.7 1.16.08 1.77 1.19 1.77 1.19 1.03 1.77 2.71 1.26 3.37.96.1-.75.4-1.26.73-1.55-2.55-.29-5.24-1.28-5.24-5.69 0-1.26.45-2.29 1.19-3.1-.12-.29-.52-1.46.11-3.05 0 0 .97-.31 3.17 1.18a11 11 0 0 1 5.77 0c2.2-1.49 3.17-1.18 3.17-1.18.63 1.59.23 2.76.11 3.05.74.81 1.19 1.84 1.19 3.1 0 4.42-2.7 5.39-5.26 5.68.41.36.78 1.06.78 2.14v3.17c0 .31.21.67.8.56A11.5 11.5 0 0 0 12 .5Z"/></svg>소스 보기</a>
+          </div>
+          <p class="meta">v0.15.1, 1.3MB, 무료. 64비트 Windows 10/11과 <a href="https://gitforwindows.org/">Git for Windows</a>가 필요해요.</p>
+        </div>
       </div>
-      <p class="meta">필요한 것: <a href="https://gitforwindows.org/">Git for Windows</a> · 64비트 Windows 10/11</p>
 
-      <div class="window" aria-label="bashtab 실행 화면 예시">
-        <div class="tabbar" role="tablist">
-          <button data-i="3"><svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 7.5L8 3l5.5 4.5V13h-11z"/></svg><span class="t">홈</span><span class="x">×</span></button>
-          <button class="on" data-i="0"><span class="dot"></span><span class="t">~/projects/web</span><span class="x">×</span></button>
-          <button data-i="1"><span class="dot"></span><span class="t">~/projects/api</span><span class="x">×</span></button>
-          <button data-i="2"><span class="dot wsl"></span><span class="t">user@PC: ~</span><span class="x">×</span></button>
-          <button class="plus" title="새 탭" data-i="3">+</button>
-          <span class="chev">⌄</span>
-          <span class="ctrls"><span>—</span><span>☐</span><span>✕</span></span>
+      <div class="window">
+        <div class="tabbar">
+          <div role="tablist" aria-label="bashtab 화면 예시">
+            <button role="tab" id="t3" aria-controls="term" data-i="3"><svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 7.5L8 3l5.5 4.5V13h-11z"/></svg><span class="t">홈</span><span class="x" aria-hidden="true">×</span></button>
+            <button role="tab" id="t0" aria-controls="term" data-i="0"><span class="dot"></span><span class="t">~/projects/web</span><span class="x" aria-hidden="true">×</span></button>
+            <button role="tab" id="t1" aria-controls="term" data-i="1"><span class="dot"></span><span class="t">~/projects/api</span><span class="x" aria-hidden="true">×</span></button>
+            <button role="tab" id="t2" aria-controls="term" data-i="2"><span class="dot wsl"></span><span class="t">user@PC: ~</span><span class="x" aria-hidden="true">×</span></button>
+          </div>
+          <button class="plus" aria-label="새 탭">+</button>
+          <span class="chev" aria-hidden="true">⌄</span>
+          <span class="ctrls" aria-hidden="true"><span>—</span><span>☐</span><span>✕</span></span>
         </div>
-        <div class="term" id="term"></div>
+        <div class="term" id="term" role="tabpanel" tabindex="0"></div>
       </div>
-    </header>
+      <p class="hint">탭을 눌러 보세요. 주황 점은 Git Bash, 보라 점은 WSL이에요.</p>
+    </div>
+  </header>
 
-    <section id="features">
-      <h2>왜 bashtab?</h2>
-      <p class="sub">터미널을 새로 만든 게 아니라, 원래 Git Bash에 탭만 달았습니다.</p>
-      <div class="grid">
-        <div class="card">
-          <div class="num">100%</div>
-          <h3>진짜 mintty</h3>
-          <p>탭마다 Git for Windows의 mintty가 그대로 돌아갑니다. 글꼴·색·<code>~/.minttyrc</code>·복사/붙여넣기 모두 평소 그대로.</p>
-        </div>
-        <div class="card">
-          <div class="num">~950KB</div>
-          <h3>exe 하나로 끝</h3>
-          <p>Rust + Win32로 만든 단일 실행 파일. 설치도, 런타임도, Electron도 없습니다.</p>
-        </div>
-        <div class="card">
-          <div class="num">+ WSL</div>
-          <h3>리눅스 탭도 한 창에</h3>
-          <p><kbd>▾</kbd> 메뉴에서 설치된 WSL 배포판(Ubuntu 등)을 골라 Git Bash 옆에 탭으로 엽니다. 점 색으로 구분돼요. 디스크 권한 문제(E_ACCESSDENIED)로 못 켜지면 알려 주고 바로 고쳐 줘요.</p>
-        </div>
-        <div class="card">
-          <div class="num">홈 화면</div>
-          <h3>새 탭에서 바로 고르기</h3>
-          <p>새 탭을 열면 최근에 <code>cd</code>로 이동한 폴더와 즐겨찾는 폴더, 셸 버튼이 나와요. 폴더를 끌어다 놓아 등록하고, 클릭 한 번으로 그 폴더에서 시작합니다. SSH 서버, Git 저장소, 이미지 변환도 왼쪽 메뉴에 있어요. 원하면 모멘텀 계정으로 로그인할 수도 있어요.</p>
-        </div>
-        <div class="card">
-          <div class="num">최대 6분할</div>
-          <h3>한 탭에 여러 터미널</h3>
-          <p>탭 하나를 창 하나씩 늘려 최대 6개까지 나누고, 경계선을 끌어 크기를 맞춥니다. 다른 탭을 터미널 위로 끌어다 놓으면 분할 창으로 합쳐져요. 서버 로그와 작업 셸을 한눈에 보고, 새 창은 같은 폴더에서 열려요.</p>
-        </div>
-        <div class="card">
-          <div class="num">원클릭</div>
-          <h3>자주 쓰는 명령</h3>
-          <p>터미널 옆 패널에 자주 쓰는 명령을 모아 두고 클릭 한 번으로 실행해요. 목록은 메모장으로 한 줄씩 고치면 바로 반영되고, <code># 그룹: 이름</code> 줄로 묶어 접고 펼 수 있어요. git, svn, 자바처럼 그룹별로 모아 둔 명령도 바로 골라 쓸 수 있어요. 명령어를 몰라도 검색창에 "포트 끄기"처럼 하고 싶은 일을 적으면 명령과 설명을 찾아 줘요. 패널은 탭 바 버튼으로 접어요.</p>
-        </div>
-        <div class="card">
-          <div class="num">RDP</div>
-          <h3>원격 데스크톱도 여기서</h3>
-          <p>자주 접속하는 PC를 등록해 두고 클릭 한 번으로 접속해요. 우클릭하면 전체 화면, 창, 콘솔 중에서 고르고, 많아지면 폴더로 묶어요. Windows에 들어 있는 원격 데스크톱이 새 창으로 열리고, 비밀번호는 bashtab이 저장하지 않아요. HIWARE를 쓰는 회사라면 버튼 하나로 HIWARE도 열어요.</p>
-        </div>
-        <div class="card">
-          <div class="num">UP</div>
-          <h3>업데이트도 버튼 하나로</h3>
-          <p>새 버전이 나오면 홈 화면에 버튼이 생겨요. 누르면 받아서 확인하고 바꿔 두고, 다시 시작하면 새 버전이 돼요.</p>
-        </div>
-        <div class="card">
-          <div class="num">SSH</div>
-          <h3>서버도 탭 하나로</h3>
-          <p><code>~/.ssh/config</code>에 적힌 서버를 목록으로 보여 주고, 클릭하면 새 탭에서 접속해요. 새 서버는 주소와 사용자만 적어 추가하고, 끊기면 Enter로 다시 접속합니다. 우클릭하면 SFTP로 파일도 주고받아요. 비밀번호는 저장하지 않아요.</p>
-        </div>
-        <div class="card">
-          <div class="num">자동 검색</div>
-          <h3>Git 저장소 모아 보기</h3>
-          <p>PC에 흩어진 git 폴더를 알아서 찾아 GitHub 계정별로 묶어 보여 줘요. 브랜치도 함께 보이고, 클릭 한 번으로 그 폴더에서 Git Bash를 열어요. 내 GitHub 계정의 저장소 목록에서 아직 없는 것을 골라 한꺼번에 받을 수도 있어요. 커밋 전에 바뀐 내용은 "변경 내용 보기"로 전과 후를 나란히 봐요.</p>
-        </div>
-        <div class="card">
-          <div class="num">PDF · TIFF · JPG</div>
-          <h3>이미지를 PDF · TIFF · JPG로</h3>
-          <p>홈 화면의 이미지 변환에서 고르거나 이미지를 창에 끌어다 놓고 골라요. PDF 한 개로 묶거나, 여러 쪽 TIFF 한 파일로 합치거나(흑백 쪽은 1비트 그대로), TIFF를 쪽마다 JPG로 풀어요. JPG · PNG · TIFF에 WebP · HEIC · AVIF까지, 확장자가 아니라 파일 내용으로 형식을 알아봐요.</p>
-        </div>
-        <div class="card">
-          <div class="num">Ctrl+Tab</div>
-          <h3>크롬 같은 탭</h3>
-          <p>탭이 제목표시줄 자리에 들어가 화면을 넓게 씁니다. 새 탭, 닫기, 전환, 끌어서 순서 바꾸기, Alt+숫자 이동, 휠클릭으로 닫기, 스냅 레이아웃까지. 탭이 많아지면 한 줄 스크롤이나 여러 줄 중에 고르고, 자주 쓰는 탭은 고정해 두세요. 껐다 켜도 열려 있던 탭이 각자의 폴더에서 다시 열려요. 돌리던 명령도 다시 켜면 그 탭에 적혀 있어서 Enter만 누르면 돼요.</p>
-        </div>
+  <main>
+    <section id="features" class="wrap duo">
+      <h2>터미널은 바꾸지 않았어요</h2>
+      <div class="body">
+        <p>탭마다 Git for Windows에 들어 있는 <b>진짜 mintty</b>가 돌아가요. 글꼴과 색, <code>~/.minttyrc</code>, 복사와 붙여넣기까지 평소 그대로예요.</p>
+        <p>Rust와 Win32로 만든 <b>1.3MB짜리 exe 하나</b>가 전부예요. 설치할 것도, 따로 받을 런타임도 없어요.</p>
       </div>
     </section>
 
-    <section id="shortcuts">
+    <div class="band" id="find">
+      <div class="wrap">
+        <div class="duo">
+          <h2>명령어를 몰라도 찾을 수 있어요</h2>
+          <div class="body"><p>터미널 옆 패널에 하고 싶은 일을 적으면 맞는 명령과 쉬운 설명이 나와요. 고르면 입력만 되고, 실행은 직접 Enter를 눌러야 해요.</p></div>
+        </div>
+        <div class="tries" role="group" aria-label="검색 예시">
+          <button>포트 끄기</button><button>커밋 취소</button><button>큰 파일</button><button>깨진 한글</button><button>로그 에러</button><button>DB 백업</button>
+        </div>
+        <div class="window find">
+          <div class="term" id="typed" aria-live="polite"></div>
+          <div class="panel">
+            <input id="q" type="search" aria-label="하고 싶은 일 찾기" placeholder="하고 싶은 일 찾기 (예: 큰 파일)" autocomplete="off" />
+            <p class="note" id="note" role="status"></p>
+            <div id="hits"></div>
+          </div>
+        </div>
+        <p class="hint">이 페이지에는 명령 일부만 넣었어요. 앱에는 git, svn, 자바, 파이썬, 데이터베이스, 도커까지 100개가 넘게 있고, 인터넷 없이도 찾아요. 자주 쓰는 명령은 따로 모아 두고 클릭 한 번으로 실행할 수 있어요.</p>
+      </div>
+    </div>
+
+    <section class="wrap">
+      <div class="top">
+        <h2>커밋하기 전에 전과 후를 나란히</h2>
+        <div class="body"><p>git 폴더에서 바뀐 내용을 새 탭에 펼쳐 보여 줘요. 줄 안에서 달라진 글자는 더 진하게 표시하고, 파일은 건드리지 않아요.</p></div>
+      </div>
+      <div class="window diff">
+        <div tabindex="0" role="region" aria-label="수정 전 코드"><h3>수정 전<small>마지막 커밋</small></h3><pre><span><i>5</i>/** 주문 금액을 계산한다. */</span><span><i>6</i>public class PriceCalculator {</span><span class="del"><i>7 −</i>    static final int FREE_SHIPPING = <mark>3</mark>0000;</span><span><i>8</i></span><span><i>9</i>    public int total(List&lt;Item&gt; items) {</span><span><i>10</i>        int sum = 0;</span><span><i>11</i>        for (Item item : items) {</span><span class="del"><i>12 −</i>            sum += item.price();</span><span><i>13</i>        }</span><span class="none"></span><span><i>14</i>        return sum;</span></pre></div>
+        <div tabindex="0" role="region" aria-label="수정 후 코드"><h3>수정 후<small>지금 폴더에 있는 것</small></h3><pre><span><i>5</i>/** 주문 금액을 계산한다. */</span><span><i>6</i>public class PriceCalculator {</span><span class="add"><i>7 +</i>    static final int FREE_SHIPPING = <mark>5</mark>0000;</span><span><i>8</i></span><span><i>9</i>    public int total(List&lt;Item&gt; items) {</span><span><i>10</i>        int sum = 0;</span><span><i>11</i>        for (Item item : items) {</span><span class="add"><i>12 +</i>            sum += item.price()<mark> * item.count()</mark>;</span><span><i>13</i>        }</span><span class="add"><i>14 +</i>        log(sum);</span><span><i>15</i>        return sum;</span></pre></div>
+      </div>
+    </section>
+
+    <section class="wrap">
+      <div class="top">
+        <h2>한 탭을 여섯&nbsp;개까지 나눠 보세요</h2>
+        <div class="body"><p>서버 로그와 작업 셸을 한눈에 봐요. 새 창은 같은 폴더에서 열리고, 경계선을 끌어 크기를 맞춰요. 다른 탭을 터미널 위로 끌어다 놓아도 합쳐져요.</p></div>
+      </div>
+      <div class="window"><div class="panes" id="panes"></div></div>
+      <div class="count" role="group" aria-label="나눌 창 개수" style="margin-top: 16px"></div>
+    </section>
+
+    <section class="wrap">
+      <h2>매일 여는 것들도 한 창에</h2>
+      <dl class="more">
+        <div><dt>홈 화면</dt><dd>새 탭을 열면 최근에 <code>cd</code>로 이동한 폴더와 즐겨찾는 폴더가 나와요. 폴더를 끌어다 놓아 등록하고, 클릭 한 번으로 그 폴더에서 시작해요.</dd></div>
+        <div><dt>껐다 켜도 그대로</dt><dd>열려 있던 탭이 각자의 폴더에서 다시 열려요. 돌리던 명령도 그 탭에 적혀 있어서 Enter만 누르면 돼요.</dd></div>
+        <div><dt>크롬 같은 탭</dt><dd>탭이 제목표시줄 자리에 들어가요. 끌어서 순서를 바꾸고, 휠클릭으로 닫고, 자주 쓰는 탭은 고정하세요. 많아지면 한 줄 스크롤과 여러 줄 중에서 고를 수 있어요.</dd></div>
+        <div><dt>WSL</dt><dd>설치된 배포판을 골라 Git Bash 옆에 탭으로 열어요. 디스크 권한 문제(<code>E_ACCESSDENIED</code>)로 못 켜지면 알려 주고 바로 고쳐 줘요.</dd></div>
+        <div><dt>SSH와 SFTP</dt><dd><code>~/.ssh/config</code>에 적힌 서버를 목록으로 보여 주고, 클릭하면 새 탭에서 접속해요. 끊기면 Enter로 다시 접속하고, 우클릭하면 SFTP로 파일을 주고받아요. 비밀번호는 저장하지 않아요.</dd></div>
+        <div><dt>원격 데스크톱</dt><dd>PC를 등록해 두면 클릭 한 번으로 Windows 원격 데스크톱이 열려요. 많아지면 폴더로 묶고, HIWARE를 쓰는 회사라면 HIWARE도 버튼으로 열어요.</dd></div>
+        <div><dt>Git과 GitHub 저장소</dt><dd>PC에 흩어진 git 폴더를 찾아 계정별로 묶어 보여 줘요. 내 GitHub 저장소 중 아직 없는 것은 골라서 한꺼번에 받아요.</dd></div>
+        <div><dt>이미지 변환</dt><dd>이미지를 창에 끌어다 놓으면 PDF 하나로 묶거나, 여러 쪽 TIFF로 합치거나, JPG로 풀어 줘요. WebP, HEIC, AVIF도 읽어요.</dd></div>
+        <div><dt>업데이트</dt><dd>새 버전이 나오면 홈 화면에 버튼이 생겨요. 누르고 다시 시작하면 끝이에요.</dd></div>
+        <div><dt>모멘텀 로그인</dt><dd>원하면 모멘텀 계정으로 로그인할 수 있어요. 로그인하지 않아도 모든 기능을 쓸 수 있어요.</dd></div>
+      </dl>
+    </section>
+
+    <section id="shortcuts" class="wrap">
       <h2>단축키</h2>
-      <p class="sub">bashtab 창이 활성화되어 있을 때만 동작합니다.</p>
       <table>
-        <tr><th scope="col">단축키</th><th scope="col">동작</th></tr>
-        <tr><td><kbd>+</kbd></td><td>새 탭 (홈 화면)</td></tr>
-        <tr><td><kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>T</kbd></td><td>새 Git Bash 탭</td></tr>
-        <tr><td><kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>L</kbd></td><td>새 WSL 탭 (기본 배포판)</td></tr>
-        <tr><td><kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>D</kbd></td><td>지금 탭에 창 하나 추가 (최대 6개, 경계선 드래그로 크기 조절)</td></tr>
-        <tr><td><kbd>▾</kbd></td><td>홈 / Git Bash / WSL 배포판 골라서 새 탭, 옵션 (터미널 글꼴, 하단 CPU·메모리 상태 바, Windows 프로그램 출력 인코딩 UTF-8 / CP949)</td></tr>
-        <tr><td><kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>W</kbd></td><td>탭 닫기 (또는 휠클릭, ×)</td></tr>
-        <tr><td>탭 우클릭</td><td>최근·즐겨찾는 폴더로 이동 / 화면 나누기 / 다시 시작 / 강제 종료 (그 탭에서 띄운 프로그램까지)</td></tr>
-        <tr><td><kbd>Ctrl</kbd> + <kbd>Tab</kbd></td><td>다음 탭</td></tr>
-        <tr><td><kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>Tab</kbd></td><td>이전 탭</td></tr>
-        <tr><td><kbd>Alt</kbd> + <kbd>1</kbd>~<kbd>9</kbd></td><td>N번째 탭 (9 = 마지막)</td></tr>
-        <tr><td><kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>C</kbd> / <kbd>V</kbd></td><td>복사 / 붙여넣기</td></tr>
+        <thead><tr><th scope="col">누르는 것</th><th scope="col">하는 일</th></tr></thead>
+        <tbody>
+          <tr><th scope="row"><kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>T</kbd></th><td>새 Git Bash 탭</td></tr>
+          <tr><th scope="row"><kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>L</kbd></th><td>새 WSL 탭 (기본 배포판)</td></tr>
+          <tr><th scope="row"><kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>D</kbd></th><td>지금 탭에 창 하나 추가 (최대 6개)</td></tr>
+          <tr><th scope="row"><kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>W</kbd></th><td>탭 닫기 (휠클릭이나 ×로도 닫혀요)</td></tr>
+          <tr><th scope="row"><kbd>Ctrl</kbd> <kbd>Tab</kbd></th><td>다음 탭. <kbd>Shift</kbd>를 함께 누르면 이전 탭</td></tr>
+          <tr><th scope="row"><kbd>Alt</kbd> <kbd>1</kbd>~<kbd>9</kbd></th><td>그 번호의 탭 (9는 마지막 탭)</td></tr>
+          <tr><th scope="row"><kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>C</kbd> / <kbd>V</kbd></th><td>복사 / 붙여넣기</td></tr>
+          <tr><th scope="row"><kbd>+</kbd> 버튼</th><td>홈 화면이 나오는 새 탭</td></tr>
+          <tr><th scope="row"><kbd>▾</kbd> 버튼</th><td>홈, Git Bash, WSL 배포판, 서버 중에서 골라 새 탭. 글꼴, 상태 바, 출력 인코딩(UTF-8 / CP949) 옵션도 여기에 있어요</td></tr>
+          <tr><th scope="row">탭 우클릭</th><td>최근 폴더나 즐겨찾는 폴더로 이동, 화면 나누기, 다시 시작, 강제 종료(그 탭에서 띄운 프로그램까지)</td></tr>
+        </tbody>
       </table>
     </section>
 
-    <section>
-      <h2>시작하기</h2>
-      <p class="sub">1분이면 됩니다.</p>
-      <div class="steps">
-        <div class="step"><p><a href="https://gitforwindows.org/">Git for Windows</a>를 설치합니다.<br /><small>이미 Git Bash를 쓰고 있다면 건너뛰세요. 없으면 bashtab이 처음 실행될 때 설치를 도와줍니다.</small></p></div>
-        <div class="step"><p><a href="https://github.com/Geol2/bashtab/releases/latest/download/bashtab.exe">bashtab.exe</a>를 받아 원하는 폴더에 둡니다.<br /><small>서명되지 않은 exe라 처음 실행할 때 SmartScreen 경고가 뜨면 “추가 정보 → 실행”을 누르세요.</small></p></div>
-        <div class="step"><p>실행하고 작업 표시줄에 고정하면 끝.</p></div>
+    <section id="start" class="wrap">
+      <h2>설치는 1분이면 돼요</h2>
+      <div class="ways">
+        <div>
+          <h3>직접 받기</h3>
+          <ol>
+            <li><a href="https://gitforwindows.org/">Git for Windows</a>를 설치해요. 이미 Git Bash를 쓰고 있다면 건너뛰세요. 없으면 bashtab을 처음 켤 때 설치를 도와줘요.</li>
+            <li>bashtab.exe를 받아 원하는 폴더에 두고 실행해요. 아직 서명이 없어서 SmartScreen 경고가 뜨면 “추가 정보 → 실행”을 누르세요.</li>
+            <li>작업 표시줄에 고정해요.</li>
+          </ol>
+          <a class="btn" href="https://github.com/Geol2/bashtab/releases/latest/download/bashtab.exe"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m0 0-5-5m5 5 5-5M4 19h16"/></svg>bashtab.exe 받기</a>
+        </div>
+        <div>
+          <h3>Scoop으로 설치하기</h3>
+          <p>SmartScreen 경고 없이 설치되고, 시작 메뉴 바로가기도 만들어져요. 업데이트는 <code>scoop update bashtab</code>으로 해요.</p>
+          <pre class="cmd"><span class="d">PS&gt; </span>scoop bucket add bashtab https://github.com/Geol2/bashtab
+<span class="d">PS&gt; </span>scoop install bashtab/bashtab</pre>
+        </div>
       </div>
-
-      <h3 style="margin: 40px 0 8px; font-size: 18px;">Scoop을 쓴다면</h3>
-      <p class="sub" style="margin-bottom: 14px;">SmartScreen 경고 없이 설치되고, <code>scoop update</code>로 업데이트됩니다. 시작 메뉴 바로가기도 만들어져요.</p>
-      <pre class="cmd"><span class="d">PS&gt;</span> scoop bucket add bashtab https://github.com/Geol2/bashtab
-<span class="d">PS&gt;</span> scoop install bashtab/bashtab</pre>
     </section>
+  </main>
 
-    <div class="final">
-      <h2>창 대신 탭으로.</h2>
-      <p class="sub">무료 · 오픈 소스</p>
-      <a class="btn btn-primary" href="https://github.com/Geol2/bashtab/releases/latest/download/bashtab.exe">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m0 0-5-5m5 5 5-5M4 19h16"/></svg>
-        bashtab.exe 다운로드
-      </a>
-    </div>
-
-    <footer>
-      <span>bashtab · <a href="https://github.com/Geol2/bashtab">github.com/Geol2/bashtab</a></span>
+  <footer>
+    <div class="wrap">
+      <a href="https://github.com/Geol2/bashtab">github.com/Geol2/bashtab</a>
       <span>bashtab은 Git for Windows 프로젝트와 관련이 없습니다.</span>
-    </footer>
-  </div>
+    </div>
+  </footer>
 
   <script>
     const P = (dir) => `\n<span class="g">user@PC</span> <span class="m">MINGW64</span> <span class="y">${dir}</span>`;
@@ -386,9 +444,9 @@
             ${menu('opt', 'M2.5 5h6M11.5 5h2M2.5 11h2M7.5 11h6M10 6.5a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3zM6 12.5a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3z', '옵션', 'v0.15.1')}
           </div>
           <div class="page">
-            <div class="head"><h4>이어서 작업하기</h4><div class="shells"><div class="shell"><i></i>Git Bash</div><div class="shell"><i class="wsl"></i>Ubuntu</div></div></div>
+            <div class="head"><p class="h4">이어서 작업하기</p><div class="shells"><div class="shell"><i></i>Git Bash</div><div class="shell"><i class="wsl"></i>Ubuntu</div></div></div>
             <div class="tiles">${tile('last', 'web', 'main')}${tile('', 'api', 'feature/login')}${tile('', 'docs', 'main')}${tile('', 'infra', 'release')}</div>
-            <h5>즐겨찾는 폴더</h5>
+            <p class="h5">즐겨찾는 폴더</p>
             ${fav('web', 'C:\\Users\\user\\projects\\web')}
             ${fav('notes', 'D:\\notes')}
           </div>`,
@@ -396,15 +454,131 @@
     ];
     screens[0].html += `${P('~/projects/web')}<span class="c"> (main)</span>\n$ <span class="cursor"></span>`;
     const term = document.getElementById('term');
-    const tabs = document.querySelectorAll('.tabbar button[data-i]:not(.plus)');
+    const tabs = [...document.querySelectorAll('.tabbar [role=tab]')];
     document.querySelector('.tabbar .plus').addEventListener('click', () => show(3));
     function show(i) {
-      tabs.forEach((b) => b.classList.toggle('on', +b.dataset.i === i));
+      tabs.forEach((b) => {
+        const on = +b.dataset.i === i;
+        b.classList.toggle('on', on);
+        b.setAttribute('aria-selected', on);
+        b.tabIndex = on ? 0 : -1;
+      });
+      term.setAttribute('aria-labelledby', `t${i}`);
       term.classList.toggle('home', !!screens[i].home);
       term.innerHTML = screens[i].html.replace(/^\n/, '');
     }
-    tabs.forEach((b) => b.addEventListener('click', () => show(+b.dataset.i)));
-    show(0);
+    tabs.forEach((b, n) => {
+      b.addEventListener('click', () => show(+b.dataset.i));
+      b.addEventListener('keydown', (e) => {
+        const step = { ArrowRight: 1, ArrowLeft: -1 }[e.key];
+        if (!step) return;
+        const next = tabs[(n + step + tabs.length) % tabs.length];
+        show(+next.dataset.i);
+        next.focus();
+      });
+    });
+    show(3);
+
+    // recipes.txt에서 고른 명령: [하고 싶은 일, 찾는 말, 설명, 주의, 명령(Git Bash)]
+    const recipes = [
+      ["포트 쓰는 프로그램 끄기", "포트 죽이기 톰캣 서버 자바 종료 강제 멈추기 닫기 사용중 already in use 점유 8080 3000 port kill", "그 포트를 쓰고 있는 프로그램을 찾아서 강제로 꺼요.", "저장하지 않은 내용은 사라져요. 무슨 프로그램인지 먼저 찾아보세요.", "taskkill //F //PID $(netstat -ano | grep -a LISTENING | grep \":‹포트 번호› \" | awk '{print $5}' | head -1)"],
+      ["포트 쓰는 프로그램 찾기", "포트 사용중 이미 already in use 점유 누가 확인 8080 3000 port netstat", "그 포트를 쓰는 프로그램을 보여 줘요. 맨 오른쪽 숫자가 프로그램 번호(PID)예요.", "", "netstat -ano | grep -a LISTENING | grep \":‹포트 번호› \""],
+      ["프로그램 강제로 끄기", "프로세스 종료 죽이기 멈춘 응답없음 안꺼져 pid kill taskkill process", "프로그램 번호(PID)를 적으면 강제로 꺼요. 번호는 \"실행 중인 프로그램 보기\"로 찾아요.", "저장하지 않은 내용은 사라져요.", "taskkill //F //PID ‹PID›"],
+      ["마지막 커밋 취소하기", "깃 되돌리기 커밋취소 실수 잘못 git reset undo", "커밋만 취소하고 고친 내용은 그대로 남겨요. 아직 올리지 않은 커밋에만 쓰세요.", "", "git reset --soft HEAD~1"],
+      ["고친 파일 원래대로 되돌리기", "깃 취소 복구 변경 버리기 git restore checkout undo", "파일을 마지막 커밋 때의 내용으로 되돌려요.", "커밋하지 않은 수정은 사라지고 되살릴 수 없어요.", "git restore \"‹파일 이름›\""],
+      ["커밋하기", "깃 저장 기록 메시지 git add commit", "바뀐 파일을 모두 담아서 커밋해요. 무엇을 바꿨는지 적으세요.", "", "git add -A && git commit -m \"‹커밋 메시지›\""],
+      ["브랜치 바꾸기", "깃 이동 전환 가지 git switch checkout", "적은 브랜치로 옮겨 가요.", "", "git switch ‹브랜치 이름›"],
+      ["용량 큰 파일 찾기", "큰파일 대용량 디스크 정리 꽉 찼 공간 부족 size big", "지금 폴더와 그 안쪽에서 100MB가 넘는 파일을 모두 보여 줘요.", "", "find . -type f -size +100M -exec ls -lh {} +"],
+      ["폴더별 용량 보기", "크기 폴더 사이즈 디스크 차지 정리 공간 du", "지금 폴더 안의 파일과 폴더를 용량이 큰 순서로 20개 보여 줘요.", "", "du -sh -- * | sort -rh | head -20"],
+      ["파일 내용에서 글자 찾기", "검색 텍스트 문자열 단어 코드 안에서 내용 grep search", "지금 폴더의 모든 파일에서 그 글자가 있는 줄을 찾아요. 파일 이름과 줄 번호도 나와요.", "", "grep -rnI \"‹찾을 글자›\" ."],
+      ["로그에서 에러만 보기", "오류 예외 exception error 로그 검색", "파일에서 error나 exception이 있는 마지막 50줄을 줄 번호와 함께 보여 줘요.", "", "grep -aniE \"error|exception\" \"‹로그 파일›\" | tail -50"],
+      ["로그 실시간으로 보기", "톰캣 tomcat 로그파일 계속 따라가기 마지막 tail log", "파일의 마지막 100줄을 보여 주고, 새로 쌓이는 줄도 바로 보여 줘요. Ctrl+C로 멈춰요.", "", "tail -n 100 -f \"‹로그 파일›\""],
+      ["깨진 한글 파일을 UTF-8로 바꾸기", "인코딩 글자 깨짐 한글깨짐 cp949 euc-kr csv 변환 iconv encoding", "옛 한글 방식(CP949) 파일을 읽어서 utf8.txt로 저장해요. 원래 파일은 그대로예요.", "utf8.txt가 이미 있으면 덮어써요.", "iconv -f CP949 -t UTF-8 \"‹파일 이름›\" > utf8.txt"],
+      ["MySQL 백업하기", "디비 데이터베이스 덤프 내보내기 저장 db mysqldump dump export", "root로 접속해서 데이터베이스를 backup.sql로 저장해요. 비밀번호를 물어봐요.", "backup.sql이 이미 있으면 덮어써요.", "mysqldump -u root -p ‹데이터베이스 이름› > backup.sql"],
+      ["CSV 앞부분만 보기", "데이터 엑셀 미리보기 처음 몇 줄 헤더 열 이름 csv head", "큰 파일도 열지 않고 처음 10줄만 보여 줘요.", "", "head -n 10 \"‹파일.csv›\""],
+      ["실행 중인 자바 프로그램 보기", "프로세스 목록 톰캣 java jps process tomcat", "지금 돌고 있는 자바 프로그램과 번호(PID)를 보여 줘요. JDK가 필요해요.", "", "jps -l"],
+      ["파이썬 가상환경 만들기", "새 환경 생성 python venv", "지금 폴더에 이 프로젝트만 쓰는 파이썬 환경(.venv)을 만들어요.", "", "python -m venv .venv"],
+      ["zip 압축 풀기", "압축해제 집 unzip extract", "zip 파일을 지금 폴더에 풀어요. 같은 이름이 있으면 덮어쓸지 물어봐요.", "", "unzip \"‹파일.zip›\""],
+      ["도커 로그 보기", "컨테이너 실시간 docker logs container", "컨테이너의 마지막 로그 100줄을 보여 주고, 새 로그도 바로 보여 줘요. Ctrl+C로 멈춰요.", "", "docker logs --tail 100 -f ‹컨테이너 이름›"],
+    ];
+    const $ = (id) => document.getElementById(id);
+    const el = (tag, text) => Object.assign(document.createElement(tag), { textContent: text });
+    const squeeze = (s) => s.toLowerCase().replace(/\s/g, '');
+    // 앱의 검색(src/find.rs)을 줄인 것: 끝에 붙은 조사를 줄여 가며 찾고, 드문 말일수록 점수가 높다
+    function find(words) {
+      const score = recipes.map(() => 0);
+      for (const w of words) {
+        const shortest = /[가-힣]/.test(w) ? Math.floor(w.length / 2) + 1 : w.length;
+        for (let n = w.length; n >= shortest; n--) {
+          const fits = recipes.map(([name, keys, , , cmd]) => {
+            const s = w.slice(0, n);
+            return squeeze(name).includes(s) ? 10 : squeeze(keys).includes(s) ? 8 : squeeze(cmd).includes(s) ? 5 : 0;
+          });
+          const found = fits.filter(Boolean).length;
+          if (!found) continue;
+          const weight = Math.log(1 + recipes.length / found) * n / w.length;
+          fits.forEach((f, i) => { score[i] += f * weight; });
+          break;
+        }
+      }
+      const best = Math.max(...score);
+      return recipes.map((r, i) => [r, score[i]]).filter(([, s]) => s > 0 && s >= best * 0.45).sort((a, b) => b[1] - a[1]).map(([r]) => r);
+    }
+    function type(cmd) {
+      const [, before, after] = cmd.match(/^(.*?)‹.*?›(.*)$/) || [0, cmd, ''];
+      const box = $('typed');
+      box.innerHTML = `${P('~/projects/web').trim()}<span class="c"> (main)</span>\n$ `;
+      box.append(before, Object.assign(el('span', ''), { className: 'cursor' }), after);
+    }
+    function search() {
+      // 아직 쓰는 중인 자모(ㅍ)는 뺀다
+      const words = $('q').value.toLowerCase().replace(/[ㄱ-ㅣ"'?!,]/g, ' ').split(/\s+/).filter(Boolean);
+      const list = words.length ? find(words) : recipes;
+      $('note').textContent = list.length ? '클릭하면 입력만 돼요. 실행은 Enter' : '맞는 명령을 찾지 못했어요. 다른 말로 적어 보세요.';
+      $('hits').replaceChildren(...list.map(([name, , help, caution, cmd]) => {
+        const b = Object.assign(document.createElement('button'), { className: 'hit' });
+        b.append(el('b', name), el('code', cmd), el('span', help));
+        if (caution) b.append(el('em', `주의: ${caution}`));
+        b.addEventListener('click', () => type(cmd));
+        return b;
+      }));
+      return list;
+    }
+    $('q').addEventListener('input', search);
+    $('q').addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' && !e.isComposing) { const [first] = search(); if (first) type(first[4]); }
+    });
+    document.querySelectorAll('.tries button').forEach((b) => b.addEventListener('click', () => {
+      $('q').value = b.textContent;
+      type(search()[0][4]);
+    }));
+    $('q').value = '포트 끄기';
+    type(search()[0][4]);
+
+    // 앱과 같은 배치: 숫자는 왼쪽 열부터 창의 개수
+    const grids = { 1: [1], 2: [1, 1], 3: [1, 2], 4: [2, 2], 5: [1, 2, 2], 6: [2, 2, 2] };
+    const prompt = `${P('~/projects/api').trim()}<span class="c"> (main)</span>\n$ `;
+    const outputs = [
+      `${prompt}<span class="cursor"></span>`,
+      `${prompt}./gradlew bootRun\n\n<span class="g">INFO</span> Tomcat started on port 8080\n<span class="g">INFO</span> Started ApiApplication\n     in 2.41 seconds`,
+      `${prompt}tail -f logs/app.log\n<span class="g">INFO</span>  GET  /orders 200 14ms\n<span class="g">INFO</span>  POST /orders 201 31ms\n<span class="y">WARN</span>  slow query 1204ms`,
+      `${prompt}docker compose ps\nNAME       STATUS\napi-db     Up 2 hours\napi-redis  Up 2 hours`,
+      `${prompt}python report.py\nrows: 18,204\nsaved: report.csv`,
+      `${prompt}git log --oneline -2\n<span class="y">a1c9e42</span> Add login endpoint\n<span class="y">7f3b210</span> Hash passwords`,
+    ];
+    const count = document.querySelector('.count');
+    function split(n) {
+      let k = 0;
+      $('panes').innerHTML = grids[n].map((c) => `<div>${Array.from({ length: c }, () => `<pre${k ? '' : ' class="focus"'}>${outputs[k++]}</pre>`).join('')}</div>`).join('');
+      [...count.children].forEach((b, i) => b.setAttribute('aria-pressed', i + 1 === n));
+    }
+    for (let n = 1; n <= 6; n++) {
+      const b = el('button', n);
+      b.setAttribute('aria-label', `창 ${n}개`);
+      b.addEventListener('click', () => split(n));
+      count.append(b);
+    }
+    split(4);
   </script>
 </body>
 </html>
