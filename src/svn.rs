@@ -3,6 +3,7 @@
 use std::path::{Path, PathBuf};
 
 use crate::diff::*;
+use crate::folders::folder_name;
 
 /// A new folder with more files than this is one entry.
 const MAX_IN_FOLDER: usize = 200;
@@ -152,7 +153,9 @@ fn changes(xml: &str, root: &Path) -> (Vec<File>, Vec<String>) {
         let props = matches!(of("props").as_str(), "modified" | "conflicted");
         let kind = match of("item").as_str() {
             "unversioned" => {
-                new.push(path);
+                if folder_name(&path) != ".git" {
+                    new.push(path);
+                }
                 continue;
             }
             _ if of("tree-conflicted") == "true" => Kind::Conflict,
@@ -228,6 +231,9 @@ fn walk(root: &Path, name: &str, found: &mut Vec<String>) -> bool {
     let Ok(dir) = std::fs::read_dir(root.join(name)) else { return true };
     for e in dir.flatten() {
         let name = format!("{name}/{}", e.file_name().to_string_lossy());
+        if folder_name(&name) == ".git" {
+            continue;
+        }
         // a link to a folder is not one here: it could lead back up
         match e.file_type() {
             Ok(t) if t.is_dir() && (root.join(&name).join(".svn").exists() || root.join(&name).join(".git").exists()) => found.push(name + "/"),
@@ -401,6 +407,8 @@ mod tests {
         std::fs::remove_file(wc.join("missing")).unwrap();
         std::fs::create_dir_all(wc.join("새 폴더")).unwrap();
         put(r"새 폴더\n.txt", "새것\n");
+        std::fs::create_dir_all(wc.join(".git")).unwrap();
+        put(r".git\HEAD", "x\n"); // the folder is one of git too
         let names = |d: &Diff| d.files.iter().map(|f| (f.path.clone(), f.kind)).collect::<Vec<_>>();
         let now = read(&svn, &env, &wc).unwrap();
         let want = [("added", Kind::New), ("code.txt", Kind::Changed), ("gone", Kind::Deleted), ("missing", Kind::Deleted), ("sub/z", Kind::Deleted), ("to", Kind::Renamed), ("새 폴더/n.txt", Kind::New)];

@@ -2,7 +2,7 @@
 //! the left, and the lines before and after side by side. It only shows them.
 
 use std::ops::Range;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::ptr::null_mut;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::Mutex;
@@ -50,6 +50,8 @@ pub(crate) struct DiffView {
     result: Option<Result<Diff, String>>,
     picked: Option<String>, // path of the only file shown; None = all
     vcs: Vcs,
+    roots: Vec<(Vcs, PathBuf)>, // both git and svn when there is a choice
+    pub(crate) choice: Option<Vcs>, // picked by the user
     in_log: bool, // shows the commits
     log: Log,
     scroll: i32,
@@ -88,12 +90,13 @@ struct Item {
 }
 
 impl DiffView {
-    pub(crate) fn new(dir: String) -> DiffView {
-        static COUNT: AtomicU32 = AtomicU32::new(0);
+    pub(crate) fn new(dir: String, choice: Option<Vcs>) -> DiffView {
         DiffView {
-            id: COUNT.fetch_add(1, Ordering::Relaxed),
+            id: new_id(),
             title: format!("변경: {}", folder_name(&dir)),
             vcs: Vcs::Git,
+            roots: Vec::new(),
+            choice,
             in_log: false,
             log: Log { limit: COMMITS, ..Default::default() },
             dir,
@@ -150,6 +153,11 @@ impl DiffView {
     }
 }
 
+fn new_id() -> u32 {
+    static COUNT: AtomicU32 = AtomicU32::new(0);
+    COUNT.fetch_add(1, Ordering::Relaxed)
+}
+
 fn view() -> Option<&'static mut DiffView> {
     let a = app();
     a.tabs.get_mut(a.active).and_then(|t| t.diff.as_mut())
@@ -192,7 +200,7 @@ pub(crate) fn open(dir: &str, i: usize) {
         return;
     }
     let at = (i + 1).max(pinned_tabs()).min(a.tabs.len());
-    a.tabs.insert(at, Tab { diff: Some(DiffView::new(dir.to_string())), ..Tab::home() });
+    a.tabs.insert(at, Tab { diff: Some(DiffView::new(dir.to_string(), None)), ..Tab::home() });
     activate(at);
 }
 
@@ -200,8 +208,9 @@ pub(crate) fn open(dir: &str, i: usize) {
 fn start(v: &DiffView, read: impl FnOnce(&Reader) -> Done + Send + 'static) {
     let a = app();
     let (main, id, dir, mintty) = (a.main as usize, v.id, v.dir.clone(), a.mintty.clone());
+    let svn = v.roots.iter().find(|r| r.0 == v.vcs && r.0 == Vcs::Svn).map(|r| r.1.clone());
     std::thread::spawn(move || {
-        let done = read(&Reader { mintty, env: current_env(), dir });
+        let done = read(&Reader { mintty, env: current_env(), dir, svn });
         READ.lock().unwrap().push((id, done));
         unsafe { PostMessageW(main as HWND, WM_DIFF_DONE, 0, 0) };
     });
@@ -210,9 +219,39 @@ fn start(v: &DiffView, read: impl FnOnce(&Reader) -> Done + Send + 'static) {
 /// The tab came into view, or the window did: something may have changed.
 pub(crate) fn shown() {
     let Some(v) = view() else { return };
-    v.vcs = diff::vcs_of(Path::new(&v.dir)).map_or(Vcs::Git, |(vcs, _)| vcs);
+    v.roots = diff::roots(Path::new(&v.dir));
+    let switched = use_vcs(v);
     // svn asks the server for the commits, so not every time
-    if !v.in_log || v.vcs == Vcs::Git {
+    if switched || !v.in_log || v.vcs == Vcs::Git {
+        reload();
+    }
+}
+
+/// Read the one picked, or else the nearest. True if that is another one than
+/// before: what was read from that is gone then.
+fn use_vcs(v: &mut DiffView) -> bool {
+    let to = v.roots.iter().find(|r| Some(r.0) == v.choice).or(v.roots.first()).map_or(Vcs::Git, |r| r.0);
+    if to == v.vcs {
+        return false;
+    }
+    v.vcs = to;
+    v.id = new_id(); // what is still being read finds no tab
+    (v.reading, v.again, v.result) = (false, false, None);
+    v.log = Log { limit: COMMITS, ..Default::default() };
+    (v.scroll, v.list_scroll) = (0, 0);
+    v.items.clear();
+    if v.in_log {
+        v.reading = true; // for the name of the branch over the commits
+        start(v, |r| Done::Now(r.now()));
+    }
+    true
+}
+
+/// Show the changes of git or of svn, in a folder that has both.
+pub(crate) fn choose(vcs: Vcs) {
+    let Some(v) = view() else { return };
+    v.choice = Some(vcs);
+    if use_vcs(v) {
         reload();
     }
 }
@@ -413,7 +452,7 @@ pub(crate) fn key(vk: u16) -> bool {
                 } else {
                     select(to.checked_sub(1));
                 }
-                let list = body_bottom() - bar_h() - list_top();
+                let list = body_bottom() - bar_h() - list_top(v);
                 let (top, h) = (to as i32 * file_h(), file_h());
                 let scroll = if v.in_log { &mut v.log.scroll } else { &mut v.list_scroll };
                 *scroll = (*scroll).max(top + h - list).min(top);
@@ -436,8 +475,8 @@ fn list_w() -> i32 {
 }
 
 /// Height of what is above the files in the list.
-fn list_top() -> i32 {
-    scale(118)
+fn list_top(v: &DiffView) -> i32 {
+    scale(if v.roots.len() > 1 { 158 } else { 118 })
 }
 
 fn file_h() -> i32 {
@@ -609,20 +648,30 @@ unsafe fn paint_list(dc: HDC, r: &RECT, v: &mut DiffView) {
         branch_mark(dc, second.left, (second.top + second.bottom) / 2, scale(12), C_SOFT);
         text(dc, a.fonts.code, &branch, &RECT { left: second.left + scale(18), ..second }, C_SOFT, DT_LEFT | DT_END_ELLIPSIS | ONE_LINE);
     }
-    let mid = (r.left + r.right) / 2;
-    let tabs = RECT { left: r.left + scale(8), top: r.top + scale(76), right: r.right - scale(8), bottom: r.top + scale(108) };
-    panel(dc, &tabs, scale(9), C_SURFACE);
-    for (label, item, on, r) in [
-        ("지금 변경", HomeItem::DiffNow, !v.in_log, RECT { right: mid, ..tabs }),
-        ("커밋 기록", HomeItem::DiffLog, v.in_log, RECT { left: mid, ..tabs }),
-    ] {
-        let hovered = clickable(r, item);
-        if on {
-            panel(dc, &r, scale(9), C_TILE_HOVER);
-        }
-        text(dc, if on { a.fonts.strong } else { a.fonts.body }, label, &r, if on || hovered { C_TEXT } else { C_SOFT }, DT_CENTER | ONE_LINE);
+    let half = |top: i32, right: bool| {
+        let mid = (r.left + r.right) / 2;
+        let row = RECT { left: r.left + scale(8), top: r.top + scale(top), right: r.right - scale(8), bottom: r.top + scale(top + 32) };
+        if right { RECT { left: mid, ..row } } else { RECT { right: mid, ..row } }
+    };
+    let mut tabs = Vec::new();
+    let mut top = 76;
+    if v.roots.len() > 1 {
+        tabs.push((top, [("Git", HomeItem::DiffVcs(Vcs::Git), v.vcs == Vcs::Git), ("SVN", HomeItem::DiffVcs(Vcs::Svn), v.vcs == Vcs::Svn)]));
+        top += 40;
     }
-    let list = RECT { top: r.top + list_top(), ..*r };
+    tabs.push((top, [("지금 변경", HomeItem::DiffNow, !v.in_log), ("커밋 기록", HomeItem::DiffLog, v.in_log)]));
+    for (top, pair) in tabs {
+        let (left, right) = (half(top, false), half(top, true));
+        panel(dc, &RECT { right: right.right, ..left }, scale(9), C_SURFACE);
+        for ((label, item, on), r) in pair.into_iter().zip([left, right]) {
+            let hovered = clickable(r, item);
+            if on {
+                panel(dc, &r, scale(9), C_TILE_HOVER);
+            }
+            text(dc, if on { a.fonts.strong } else { a.fonts.body }, label, &r, if on || hovered { C_TEXT } else { C_SOFT }, DT_CENTER | ONE_LINE);
+        }
+    }
+    let list = RECT { top: r.top + list_top(v), ..*r };
     if v.in_log {
         paint_commits(dc, &list, v);
         return;
