@@ -268,16 +268,19 @@
         </div>
       </nav>
 
-      <div class="intro">
-        <h1>Git Bash를 <span class="tab">탭</span>으로.</h1>
-        <div>
-          <p class="lead">평소 쓰던 Git Bash 창을 그대로 탭 안에 담았어요. 새 터미널을 배울 필요 없이, 창 열 개 대신 탭 열 개로 일하세요.</p>
-          <div class="cta">
-            <a class="btn" href="https://github.com/Geol2/bashtab/releases/latest/download/bashtab.exe"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m0 0-5-5m5 5 5-5M4 19h16"/></svg>bashtab.exe 받기</a>
-            <a class="src" href="https://github.com/Geol2/bashtab"><svg aria-hidden="true" viewBox="0 0 24 24" fill="currentColor"><path d="M12 .5a11.5 11.5 0 0 0-3.64 22.41c.58.1.79-.25.79-.56v-2c-3.2.7-3.88-1.37-3.88-1.37-.53-1.33-1.28-1.69-1.28-1.69-1.05-.71.08-.7.08-.7 1.16.08 1.77 1.19 1.77 1.19 1.03 1.77 2.71 1.26 3.37.96.1-.75.4-1.26.73-1.55-2.55-.29-5.24-1.28-5.24-5.69 0-1.26.45-2.29 1.19-3.1-.12-.29-.52-1.46.11-3.05 0 0 .97-.31 3.17 1.18a11 11 0 0 1 5.77 0c2.2-1.49 3.17-1.18 3.17-1.18.63 1.59.23 2.76.11 3.05.74.81 1.19 1.84 1.19 3.1 0 4.42-2.7 5.39-5.26 5.68.41.36.78 1.06.78 2.14v3.17c0 .31.21.67.8.56A11.5 11.5 0 0 0 12 .5Z"/></svg>소스 보기</a>
-          </div>
-          <p class="meta">v0.15.1, 1.3MB, 무료. 64비트 Windows 10/11과 <a href="https://gitforwindows.org/">Git for Windows</a>가 필요해요.</p>
-        </div>
+    <header class="hero">
+      <span class="pill"><b>v0.16.0</b> Windows · 무설치 · 950KB</span>
+      <h1>Git Bash를 <span class="tab">[탭]</span>으로.</h1>
+      <p class="lead">평소 쓰던 Git Bash(mintty) 창을 그대로 탭 안에 담았습니다. 새 터미널을 배울 필요 없이, 창 열 개 대신 탭 열 개.</p>
+      <div class="cta">
+        <a class="btn btn-primary" href="https://github.com/Geol2/bashtab/releases/latest/download/bashtab.exe">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m0 0-5-5m5 5 5-5M4 19h16"/></svg>
+          bashtab.exe 다운로드
+        </a>
+        <a class="btn btn-ghost" href="https://github.com/Geol2/bashtab">
+          <svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 .5a11.5 11.5 0 0 0-3.64 22.41c.58.1.79-.25.79-.56v-2c-3.2.7-3.88-1.37-3.88-1.37-.53-1.33-1.28-1.69-1.28-1.69-1.05-.71.08-.7.08-.7 1.16.08 1.77 1.19 1.77 1.19 1.03 1.77 2.71 1.26 3.37.96.1-.75.4-1.26.73-1.55-2.55-.29-5.24-1.28-5.24-5.69 0-1.26.45-2.29 1.19-3.1-.12-.29-.52-1.46.11-3.05 0 0 .97-.31 3.17 1.18a11 11 0 0 1 5.77 0c2.2-1.49 3.17-1.18 3.17-1.18.63 1.59.23 2.76.11 3.05.74.81 1.19 1.84 1.19 3.1 0 4.42-2.7 5.39-5.26 5.68.41.36.78 1.06.78 2.14v3.17c0 .31.21.67.8.56A11.5 11.5 0 0 0 12 .5Z"/></svg>
+          소스 보기
+        </a>
       </div>
 
       <div class="window">
@@ -298,20 +301,59 @@
     </div>
   </header>
 
-  <main>
-    <section id="features" class="wrap duo">
-      <h2>터미널은 바꾸지 않았어요</h2>
-      <div class="body">
-        <p>탭마다 Git for Windows에 들어 있는 <b>진짜 mintty</b>가 돌아가요. 글꼴과 색, <code>~/.minttyrc</code>, 복사와 붙여넣기까지 평소 그대로예요.</p>
-        <p>Rust와 Win32로 만든 <b>1.3MB짜리 exe 하나</b>가 전부예요. 설치할 것도, 따로 받을 런타임도 없어요.</p>
-      </div>
-    </section>
-
-    <div class="band" id="find">
-      <div class="wrap">
-        <div class="duo">
-          <h2>명령어를 몰라도 찾을 수 있어요</h2>
-          <div class="body"><p>터미널 옆 패널에 하고 싶은 일을 적으면 맞는 명령과 쉬운 설명이 나와요. 고르면 입력만 되고, 실행은 직접 Enter를 눌러야 해요.</p></div>
+    <section id="features">
+      <h2>왜 bashtab?</h2>
+      <p class="sub">터미널을 새로 만든 게 아니라, 원래 Git Bash에 탭만 달았습니다.</p>
+      <div class="grid">
+        <div class="card">
+          <div class="num">100%</div>
+          <h3>진짜 mintty</h3>
+          <p>탭마다 Git for Windows의 mintty가 그대로 돌아갑니다. 글꼴·색·<code>~/.minttyrc</code>·복사/붙여넣기 모두 평소 그대로.</p>
+        </div>
+        <div class="card">
+          <div class="num">~950KB</div>
+          <h3>exe 하나로 끝</h3>
+          <p>Rust + Win32로 만든 단일 실행 파일. 설치도, 런타임도, Electron도 없습니다.</p>
+        </div>
+        <div class="card">
+          <div class="num">+ WSL</div>
+          <h3>리눅스 탭도 한 창에</h3>
+          <p><kbd>▾</kbd> 메뉴에서 설치된 WSL 배포판(Ubuntu 등)을 골라 Git Bash 옆에 탭으로 엽니다. 점 색으로 구분돼요. 디스크 권한 문제(E_ACCESSDENIED)로 못 켜지면 알려 주고 바로 고쳐 줘요.</p>
+        </div>
+        <div class="card">
+          <div class="num">홈 화면</div>
+          <h3>새 탭에서 바로 고르기</h3>
+          <p>새 탭을 열면 최근에 <code>cd</code>로 이동한 폴더와 즐겨찾는 폴더, 셸 버튼이 나와요. 폴더를 끌어다 놓아 등록하고, 클릭 한 번으로 그 폴더에서 시작합니다. SSH 서버, Git 저장소, 이미지 변환도 왼쪽 메뉴에 있어요. 원하면 모멘텀 계정으로 로그인할 수도 있어요.</p>
+        </div>
+        <div class="card">
+          <div class="num">최대 6분할</div>
+          <h3>한 탭에 여러 터미널</h3>
+          <p>탭 하나를 창 하나씩 늘려 최대 6개까지 나누고, 경계선을 끌어 크기를 맞춥니다. 다른 탭을 터미널 위로 끌어다 놓으면 분할 창으로 합쳐져요. 서버 로그와 작업 셸을 한눈에 보고, 새 창은 같은 폴더에서 열려요.</p>
+        </div>
+        <div class="card">
+          <div class="num">원클릭</div>
+          <h3>자주 쓰는 명령</h3>
+          <p>터미널 옆 패널에 자주 쓰는 명령을 모아 두고 클릭 한 번으로 실행해요. 목록은 메모장으로 한 줄씩 고치면 바로 반영되고, <code># 그룹: 이름</code> 줄로 묶어 접고 펼 수 있어요. git, svn, 자바처럼 그룹별로 모아 둔 명령도 바로 골라 쓸 수 있어요. 명령어를 몰라도 검색창에 "포트 끄기"처럼 하고 싶은 일을 적으면 명령과 설명을 찾아 줘요. 패널은 탭 바 버튼으로 접어요.</p>
+        </div>
+        <div class="card">
+          <div class="num">RDP</div>
+          <h3>원격 데스크톱도 여기서</h3>
+          <p>자주 접속하는 PC를 등록해 두고 클릭 한 번으로 접속해요. 우클릭하면 전체 화면, 창, 콘솔 중에서 고르고, 많아지면 폴더로 묶어요. Windows에 들어 있는 원격 데스크톱이 새 창으로 열리고, 비밀번호는 bashtab이 저장하지 않아요. HIWARE를 쓰는 회사라면 버튼 하나로 HIWARE도 열어요.</p>
+        </div>
+        <div class="card">
+          <div class="num">UP</div>
+          <h3>업데이트도 버튼 하나로</h3>
+          <p>새 버전이 나오면 홈 화면에 버튼이 생겨요. 누르면 받아서 확인하고 바꿔 두고, 다시 시작하면 새 버전이 돼요.</p>
+        </div>
+        <div class="card">
+          <div class="num">SSH</div>
+          <h3>서버도 탭 하나로</h3>
+          <p><code>~/.ssh/config</code>에 적힌 서버를 목록으로 보여 주고, 클릭하면 새 탭에서 접속해요. 새 서버는 주소와 사용자만 적어 추가하고, 끊기면 Enter로 다시 접속합니다. 우클릭하면 SFTP로 파일도 주고받아요. 비밀번호는 저장하지 않아요.</p>
+        </div>
+        <div class="card">
+          <div class="num">자동 검색</div>
+          <h3>Git 저장소 모아 보기</h3>
+          <p>PC에 흩어진 git 폴더를 알아서 찾아 GitHub 계정별로 묶어 보여 줘요. 브랜치도 함께 보이고, 클릭 한 번으로 그 폴더에서 Git Bash를 열어요. 내 GitHub 계정의 저장소 목록에서 아직 없는 것을 골라 한꺼번에 받을 수도 있어요. 바뀐 내용과 지난 커밋은 "변경 내용 보기"로 전과 후를 나란히 봐요. svn 폴더에서도 돼요.</p>
         </div>
         <div class="tries" role="group" aria-label="검색 예시">
           <button>포트 끄기</button><button>커밋 취소</button><button>큰 파일</button><button>깨진 한글</button><button>로그 에러</button><button>DB 백업</button>
@@ -441,7 +483,7 @@
             ${menu('', 'M2 4h4.5L8 5.5h6V13H2z', 'Git 저장소', '12')}
             ${menu('', 'M8 2.5v8M4.5 7L8 10.5 11.5 7M3 13.5h10', 'GitHub 저장소')}
             ${menu('', 'M2 3h12v10H2zM2.5 11.5l3.5-4 3 3 2-1.8 2.5 2.8', '이미지 변환')}
-            ${menu('opt', 'M2.5 5h6M11.5 5h2M2.5 11h2M7.5 11h6M10 6.5a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3zM6 12.5a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3z', '옵션', 'v0.15.1')}
+            ${menu('opt', 'M2.5 5h6M11.5 5h2M2.5 11h2M7.5 11h6M10 6.5a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3zM6 12.5a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3z', '옵션', 'v0.16.0')}
           </div>
           <div class="page">
             <div class="head"><p class="h4">이어서 작업하기</p><div class="shells"><div class="shell"><i></i>Git Bash</div><div class="shell"><i class="wsl"></i>Ubuntu</div></div></div>

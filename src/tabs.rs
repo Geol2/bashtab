@@ -515,7 +515,7 @@ pub(crate) fn activate(i: usize) {
     focus_active();
     refresh();
     github_view::shown();
-    diff_view::reload();
+    diff_view::shown();
 }
 
 pub(crate) fn spawn_default_wsl() {

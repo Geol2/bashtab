@@ -173,7 +173,7 @@ pub(crate) fn folder_menu(item: HomeItem) {
     let mut items = vec![(MENU_GIT, "Git Bash에서 열기".to_string())];
     wsl_menu_items(&mut items, "에서 열기", "");
     items.push((0, String::new()));
-    items.push((MENU_DIFF, "변경 내용 보기 (git)".into()));
+    items.push((MENU_DIFF, "변경 내용 보기".into()));
     let terms: Vec<_> = a.tabs.iter().enumerate().filter(|(_, t)| !t.hwnd().is_null() && !t.profile().is_some_and(Profile::is_remote)).collect();
     if !terms.is_empty() {
         items.push((0, String::new()));

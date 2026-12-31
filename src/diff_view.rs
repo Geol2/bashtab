@@ -1,5 +1,5 @@
-//! The "변경 내용" tab: files changed since the last commit on the left, and
-//! their lines before and after side by side. It only shows them.
+//! The "변경 내용" tab: files changed since the last commit, or the commits, on
+//! the left, and the lines before and after side by side. It only shows them.
 
 use std::ops::Range;
 use std::path::Path;
@@ -13,7 +13,7 @@ use windows_sys::Win32::UI::Input::KeyboardAndMouse::*;
 use windows_sys::Win32::UI::WindowsAndMessaging::*;
 
 use crate::app::*;
-use crate::diff::{self, Diff, File, Kind, Row, Side};
+use crate::diff::{self, Commit, Diff, File, Kind, Reader, Row, Side, Vcs};
 use crate::folders::folder_name;
 use crate::layout::*;
 use crate::paint::*;
@@ -23,7 +23,15 @@ use crate::win::message_box;
 
 /// Posted by the worker thread once READ holds its result.
 pub(crate) const WM_DIFF_DONE: u32 = WM_APP + 5;
-static READ: Mutex<Vec<(u32, Result<Diff, String>)>> = Mutex::new(Vec::new());
+static READ: Mutex<Vec<(u32, Done)>> = Mutex::new(Vec::new());
+/// Commits read at first, and with every "더 보기".
+const COMMITS: usize = 100;
+
+enum Done {
+    Now(Result<Diff, String>),
+    Log(usize, Result<Vec<Commit>, String>), // asked for this many
+    Commit(String, Result<Diff, String>),
+}
 
 const C_ADDED: u32 = rgb(35, 209, 139);
 const C_REMOVED: u32 = rgb(255, 122, 112);
@@ -41,13 +49,29 @@ pub(crate) struct DiffView {
     again: bool, // asked to read while reading
     result: Option<Result<Diff, String>>,
     picked: Option<String>, // path of the only file shown; None = all
+    vcs: Vcs,
+    in_log: bool, // shows the commits
+    log: Log,
     scroll: i32,
     list_scroll: i32,
     items: Vec<Item>, // laid out for `fits`; empty when that is to be done again
     fits: (i32, u32), // width of one side, DPI
 }
 
+/// The commits, and what the one picked changed.
+#[derive(Default)]
+struct Log {
+    limit: usize,
+    reading: bool,
+    commits: Option<Result<Vec<Commit>, String>>,
+    scroll: i32,
+    picked: Option<String>, // id
+    reading_diff: bool, // of a commit, one at a time
+    diff: Option<(String, Result<Diff, String>)>, // id it belongs to
+}
+
 enum What {
+    Message, // of the commit
     Head, // name of the file, over its lines
     Note,
     Line(usize), // index into File::rows
@@ -69,6 +93,9 @@ impl DiffView {
         DiffView {
             id: COUNT.fetch_add(1, Ordering::Relaxed),
             title: format!("변경: {}", folder_name(&dir)),
+            vcs: Vcs::Git,
+            in_log: false,
+            log: Log { limit: COMMITS, ..Default::default() },
             dir,
             reading: false,
             again: false,
@@ -81,15 +108,35 @@ impl DiffView {
         }
     }
 
+    /// What the right side shows; None while it is being read.
+    fn result(&self) -> Option<&Result<Diff, String>> {
+        if !self.in_log {
+            return self.result.as_ref();
+        }
+        self.log.diff.as_ref().filter(|(id, _)| self.log.picked.as_ref() == Some(id)).map(|(_, r)| r)
+    }
+
+    fn commits(&self) -> &[Commit] {
+        match &self.log.commits {
+            Some(Ok(c)) => c,
+            _ => &[],
+        }
+    }
+
+    fn picked_commit(&self) -> Option<usize> {
+        let id = self.log.picked.as_ref()?;
+        self.commits().iter().position(|c| c.id == *id)
+    }
+
     fn files(&self) -> &[File] {
-        match &self.result {
+        match self.result() {
             Some(Ok(d)) => &d.files,
             _ => &[],
         }
     }
 
     fn picked_index(&self) -> Option<usize> {
-        let path = self.picked.as_ref()?;
+        let path = self.picked.as_ref().filter(|_| !self.in_log)?;
         self.files().iter().position(|f| f.path == *path)
     }
 
@@ -99,7 +146,7 @@ impl DiffView {
 
     /// Room kept for the name of the file at the top when all are shown.
     fn pinned_h(&self) -> i32 {
-        if self.picked.is_none() { head_h() } else { 0 }
+        if self.picked_index().is_none() { head_h() } else { 0 }
     }
 }
 
@@ -149,34 +196,127 @@ pub(crate) fn open(dir: &str, i: usize) {
     activate(at);
 }
 
-/// Read the changes of the tab in view again, on a worker thread;
-/// WM_DIFF_DONE brings the result.
+/// Run `read` on a worker thread; WM_DIFF_DONE brings the result.
+fn start(v: &DiffView, read: impl FnOnce(&Reader) -> Done + Send + 'static) {
+    let a = app();
+    let (main, id, dir, mintty) = (a.main as usize, v.id, v.dir.clone(), a.mintty.clone());
+    std::thread::spawn(move || {
+        let done = read(&Reader { mintty, env: current_env(), dir });
+        READ.lock().unwrap().push((id, done));
+        unsafe { PostMessageW(main as HWND, WM_DIFF_DONE, 0, 0) };
+    });
+}
+
+/// The tab came into view, or the window did: something may have changed.
+pub(crate) fn shown() {
+    let Some(v) = view() else { return };
+    v.vcs = diff::vcs_of(Path::new(&v.dir)).map_or(Vcs::Git, |(vcs, _)| vcs);
+    // svn asks the server for the commits, so not every time
+    if !v.in_log || v.vcs == Vcs::Git {
+        reload();
+    }
+}
+
+/// Read what the tab in view shows again.
 pub(crate) fn reload() {
     let Some(v) = view() else { return };
+    if v.in_log {
+        if !v.log.reading {
+            v.log.reading = true;
+            let limit = v.log.limit;
+            start(v, move |r| Done::Log(limit, r.log(limit)));
+        }
+        if !matches!(v.log.diff, Some((_, Ok(_)))) {
+            v.log.diff = None; // it failed: try again
+            read_commit(v);
+        }
+        refresh();
+        return;
+    }
     if v.reading {
         v.again = true;
         return;
     }
     v.reading = true;
+    start(v, |r| Done::Now(r.now()));
     refresh();
-    let a = app();
-    let (main, id, dir, mintty) = (a.main as usize, v.id, v.dir.clone(), a.mintty.clone());
-    std::thread::spawn(move || {
-        let env = current_env();
-        let result = match diff::find_git(&mintty, &env) {
-            Some(git) => diff::read(&git, &env, &dir),
-            None => Err("git을 찾지 못했어요".into()),
-        };
-        READ.lock().unwrap().push((id, result));
-        unsafe { PostMessageW(main as HWND, WM_DIFF_DONE, 0, 0) };
+}
+
+/// Read what the picked commit changed, unless that is here. One at a time:
+/// going through the list quickly skips those in between.
+fn read_commit(v: &mut DiffView) {
+    let Some(id) = v.log.picked.clone() else { return };
+    if v.log.reading_diff || v.log.diff.as_ref().is_some_and(|(of, _)| *of == id) {
+        return;
+    }
+    v.log.reading_diff = true;
+    start(v, move |r| {
+        let result = r.commit(&id);
+        Done::Commit(id, result)
     });
+}
+
+/// Switch between the commits and the changes not committed yet.
+pub(crate) fn show_log(on: bool) {
+    let Some(v) = view().filter(|v| v.in_log != on) else { return };
+    v.in_log = on;
+    v.scroll = 0;
+    v.items.clear();
+    if !on || v.log.commits.is_none() || v.vcs == Vcs::Git {
+        reload();
+    }
+    refresh();
+}
+
+pub(crate) fn select_commit(i: usize) {
+    let Some(v) = view() else { return };
+    let Some(id) = v.commits().get(i).map(|c| c.id.clone()) else { return };
+    v.log.picked = Some(id);
+    v.scroll = 0;
+    v.items.clear();
+    read_commit(v);
+    refresh();
+}
+
+/// Read older commits too.
+pub(crate) fn more() {
+    let Some(v) = view() else { return };
+    if !v.log.reading {
+        v.log.limit += COMMITS;
+        reload();
+    }
 }
 
 pub(crate) fn done() {
     let a = app();
     let results = std::mem::take(&mut *READ.lock().unwrap());
-    for (id, result) in results {
+    for (id, done) in results {
         let Some(v) = a.tabs.iter_mut().filter_map(|t| t.diff.as_mut()).find(|v| v.id == id) else { continue };
+        let result = match done {
+            Done::Now(result) => result,
+            Done::Log(limit, result) => {
+                v.log.reading = false;
+                v.log.limit = limit;
+                if v.log.commits.as_ref() != Some(&result) {
+                    v.log.commits = Some(result);
+                    a.hover = Hit::None;
+                    a.pressed = Hit::None;
+                }
+                if v.picked_commit().is_none() {
+                    v.log.picked = v.commits().first().map(|c| c.id.clone());
+                    v.items.clear();
+                }
+                read_commit(v);
+                continue;
+            }
+            Done::Commit(of, result) => {
+                v.log.reading_diff = false;
+                v.log.diff = Some((of, result));
+                v.items.clear();
+                read_commit(v); // another one may have been picked meanwhile
+                continue;
+            }
+        };
         v.reading = false;
         if v.result.as_ref() != Some(&result) {
             v.result = Some(result);
@@ -215,7 +355,7 @@ pub(crate) fn jump(dir: i32) {
     let changed = |i: &Item| match i.what {
         What::Line(r) => matches!(v.files()[i.file].rows[r], Row::Changed(..)),
         What::Note => true,
-        What::Head => false,
+        What::Head | What::Message => false,
     };
     let mut before = false;
     let mut starts = Vec::new();
@@ -242,7 +382,11 @@ fn target(starts: &[i32], from: i32, dir: i32) -> Option<i32> {
 pub(crate) fn wheel(delta: i32, x: i32) -> bool {
     let Some(v) = view() else { return false };
     let px = wheel_px(&mut app().wheel_rest, delta, scale(104));
-    let scroll = if x < list_w() { &mut v.list_scroll } else { &mut v.scroll };
+    let scroll = match x < list_w() {
+        true if v.in_log => &mut v.log.scroll,
+        true => &mut v.list_scroll,
+        false => &mut v.scroll,
+    };
     *scroll = (*scroll - px).max(0); // painting stops it at the end
     app().hover = Hit::None;
     refresh();
@@ -257,14 +401,22 @@ pub(crate) fn key(vk: u16) -> bool {
     match vk {
         VK_UP | VK_DOWN => {
             // "all" comes before the first file
-            let n = v.files().len();
-            let at = v.picked_index().map_or(0, |i| i + 1);
-            let to = if vk == VK_UP { at.saturating_sub(1) } else { (at + 1).min(n) };
+            let (at, last) = if v.in_log {
+                (v.picked_commit().unwrap_or(0), v.commits().len().saturating_sub(1))
+            } else {
+                (v.picked_index().map_or(0, |i| i + 1), v.files().len())
+            };
+            let to = if vk == VK_UP { at.saturating_sub(1) } else { (at + 1).min(last) };
             if to != at {
-                select(to.checked_sub(1));
+                if v.in_log {
+                    select_commit(to);
+                } else {
+                    select(to.checked_sub(1));
+                }
                 let list = body_bottom() - bar_h() - list_top();
                 let (top, h) = (to as i32 * file_h(), file_h());
-                v.list_scroll = v.list_scroll.max(top + h - list).min(top);
+                let scroll = if v.in_log { &mut v.log.scroll } else { &mut v.list_scroll };
+                *scroll = (*scroll).max(top + h - list).min(top);
             }
         }
         VK_PRIOR => v.scroll = (v.scroll - page).max(0),
@@ -285,7 +437,7 @@ fn list_w() -> i32 {
 
 /// Height of what is above the files in the list.
 fn list_top() -> i32 {
-    scale(84)
+    scale(118)
 }
 
 fn file_h() -> i32 {
@@ -343,6 +495,8 @@ fn gutter() -> i32 {
 }
 
 /// Work out where everything goes, with `side` pixels for each side.
+const WRAP: u32 = DT_LEFT | DT_WORDBREAK | DT_NOPREFIX;
+
 unsafe fn arrange(dc: HDC, v: &mut DiffView, side: i32) {
     let fits = (side, app().dpi);
     if v.fits == fits && !v.items.is_empty() {
@@ -355,6 +509,18 @@ unsafe fn arrange(dc: HDC, v: &mut DiffView, side: i32) {
     let only = v.picked_index();
     let mut items = Vec::new();
     let mut top = 0;
+    if let Some(c) = v.picked_commit().filter(|_| v.in_log).map(|i| &v.commits()[i]) {
+        let s: Vec<u16> = c.message.encode_utf16().collect();
+        let mut r = RECT { left: 0, top: 0, right: 2 * side - scale(20), bottom: 0 };
+        if !s.is_empty() {
+            let old = SelectObject(dc, app().fonts.body as _);
+            DrawTextW(dc, s.as_ptr() as _, s.len() as i32, &mut r, WRAP | DT_CALCRECT);
+            SelectObject(dc, old);
+        }
+        let h = r.bottom + scale(44);
+        items.push(Item { file: 0, what: What::Message, top, h, breaks: Default::default() });
+        top = h;
+    }
     for (n, f) in v.files().iter().enumerate().filter(|(n, _)| only.is_none_or(|o| o == *n)) {
         let mut add = |what, h, breaks| {
             items.push(Item { file: n, what, top, h, breaks });
@@ -434,16 +600,33 @@ unsafe fn paint_list(dc: HDC, r: &RECT, v: &mut DiffView) {
     let pad = scale(18);
     let line = |top: i32, h: i32| RECT { left: r.left + pad, top: r.top + scale(top), right: r.right - pad, bottom: r.top + scale(top + h) };
     let (root, branch) = match &v.result {
-        Some(Ok(d)) => (d.root.as_str(), d.branch.as_str()),
-        _ => (v.dir.as_str(), ""),
+        Some(Ok(d)) => (d.root.clone(), d.branch.clone()),
+        _ => (v.dir.clone(), String::new()),
     };
-    text(dc, a.fonts.tile, folder_name(root), &line(16, 26), C_TEXT, DT_LEFT | DT_END_ELLIPSIS | ONE_LINE);
+    text(dc, a.fonts.tile, folder_name(&root), &line(16, 26), C_TEXT, DT_LEFT | DT_END_ELLIPSIS | ONE_LINE);
     let second = line(46, 20);
     if !branch.is_empty() {
         branch_mark(dc, second.left, (second.top + second.bottom) / 2, scale(12), C_SOFT);
-        text(dc, a.fonts.code, branch, &RECT { left: second.left + scale(18), ..second }, C_SOFT, DT_LEFT | DT_END_ELLIPSIS | ONE_LINE);
+        text(dc, a.fonts.code, &branch, &RECT { left: second.left + scale(18), ..second }, C_SOFT, DT_LEFT | DT_END_ELLIPSIS | ONE_LINE);
+    }
+    let mid = (r.left + r.right) / 2;
+    let tabs = RECT { left: r.left + scale(8), top: r.top + scale(76), right: r.right - scale(8), bottom: r.top + scale(108) };
+    panel(dc, &tabs, scale(9), C_SURFACE);
+    for (label, item, on, r) in [
+        ("지금 변경", HomeItem::DiffNow, !v.in_log, RECT { right: mid, ..tabs }),
+        ("커밋 기록", HomeItem::DiffLog, v.in_log, RECT { left: mid, ..tabs }),
+    ] {
+        let hovered = clickable(r, item);
+        if on {
+            panel(dc, &r, scale(9), C_TILE_HOVER);
+        }
+        text(dc, if on { a.fonts.strong } else { a.fonts.body }, label, &r, if on || hovered { C_TEXT } else { C_SOFT }, DT_CENTER | ONE_LINE);
     }
     let list = RECT { top: r.top + list_top(), ..*r };
+    if v.in_log {
+        paint_commits(dc, &list, v);
+        return;
+    }
     let n = v.files().len();
     if n == 0 {
         return;
@@ -495,6 +678,45 @@ unsafe fn paint_list(dc: HDC, r: &RECT, v: &mut DiffView) {
     paint_thumb(dc, &list, r.right - scale(6), v.list_scroll, total);
 }
 
+unsafe fn paint_commits(dc: HDC, list: &RECT, v: &mut DiffView) {
+    let a = app();
+    let n = v.commits().len();
+    if n == 0 {
+        return; // the page says why
+    }
+    let older = n >= v.log.limit || v.log.reading;
+    let total = (n as i32 + older as i32) * file_h() + scale(12);
+    v.log.scroll = clamp_scroll(v.log.scroll, total, list.bottom - list.top);
+    let picked = v.picked_commit();
+    let saved = SaveDC(dc);
+    IntersectClipRect(dc, list.left, list.top, list.right, list.bottom);
+    for i in 0..n + older as usize {
+        let top = list.top + i as i32 * file_h() - v.log.scroll;
+        let row = RECT { left: list.left + scale(8), top, right: list.right - scale(8), bottom: top + file_h() - scale(2) };
+        let seen = RECT { top: row.top.max(list.top), bottom: row.bottom.min(list.bottom), ..row };
+        if seen.top >= seen.bottom {
+            continue;
+        }
+        let Some(c) = v.commits().get(i) else {
+            let hovered = !v.log.reading && clickable(seen, HomeItem::DiffMore);
+            let label = if v.log.reading { "읽는 중…" } else { "더 보기" };
+            text(dc, a.fonts.ui, label, &row, if hovered { C_TEXT } else { C_SOFT }, DT_CENTER | ONE_LINE);
+            continue;
+        };
+        let hovered = clickable(seen, HomeItem::DiffCommit(i));
+        let on = Some(i) == picked;
+        if on || hovered {
+            panel(dc, &row, scale(9), if on { C_SELECTED } else { C_SURFACE });
+        }
+        let line1 = RECT { left: row.left + scale(10), top: row.top + scale(4), right: row.right - scale(10), bottom: row.top + scale(24) };
+        let line2 = RECT { top: row.top + scale(24), bottom: row.top + scale(42), ..line1 };
+        text(dc, a.fonts.strong, c.title(), &line1, if on || hovered { C_TEXT } else { C_SOFT }, DT_LEFT | DT_END_ELLIPSIS | ONE_LINE);
+        text(dc, a.fonts.small, &format!("{} · {}", c.author, c.date), &line2, C_SOFT, DT_LEFT | DT_END_ELLIPSIS | ONE_LINE);
+    }
+    RestoreDC(dc, saved);
+    paint_thumb(dc, list, list.right - scale(6), v.log.scroll, total);
+}
+
 unsafe fn paint_page(dc: HDC, page: &RECT, v: &mut DiffView) {
     let a = app();
     let (left, right) = (page.left + scale(20), page.right - scale(20));
@@ -504,9 +726,10 @@ unsafe fn paint_page(dc: HDC, page: &RECT, v: &mut DiffView) {
     let wide = right - left >= scale(560);
     let some = !v.files().is_empty();
     let mut x = right;
-    let refresh_label = if v.reading { "읽는 중…" } else { "새로 고침" };
+    let reading = if v.in_log { v.log.reading } else { v.reading };
+    let refresh_label = if reading { "읽는 중…" } else { "새로 고침" };
     for (label, glyph, item, on) in [
-        (refresh_label, "\u{E72C}", HomeItem::DiffReload, !v.reading),
+        (refresh_label, "\u{E72C}", HomeItem::DiffReload, !reading),
         ("다음 변경", "\u{E70D}", HomeItem::DiffNext, some),
         ("이전 변경", "\u{E70E}", HomeItem::DiffPrev, some),
     ] {
@@ -520,16 +743,25 @@ unsafe fn paint_page(dc: HDC, page: &RECT, v: &mut DiffView) {
     }
     let title = match v.picked_index().map(|i| &v.files()[i]) {
         Some(f) => full_name(f),
-        None => "마지막 커밋 이후 바뀐 내용".into(),
+        None if v.in_log => match v.picked_commit() {
+            Some(i) => v.commits()[i].title().to_string(),
+            None => "커밋 기록".into(),
+        },
+        None => "아직 커밋하지 않은 내용".into(),
     };
     text(dc, a.fonts.bold, &title, &RECT { right: x, ..row }, C_TEXT, DT_LEFT | DT_PATH_ELLIPSIS | ONE_LINE);
 
     let area = RECT { top: page.top + top_h(), ..*page };
     if !some {
-        let msg = match &v.result {
-            None => "변경 내용을 읽고 있어요…",
-            Some(Err(e)) => e,
-            Some(Ok(_)) => "바뀐 내용이 없어요. 마지막 커밋과 똑같아요",
+        let msg = match (&v.log.commits, v.result()) {
+            (None, _) if v.in_log => "커밋 기록을 읽고 있어요…",
+            (Some(Err(e)), _) if v.in_log => e,
+            (Some(Ok(c)), _) if v.in_log && c.is_empty() => "아직 커밋이 없어요",
+            (_, None) => "변경 내용을 읽고 있어요…",
+            (_, Some(Err(e))) => e,
+            (_, Some(Ok(_))) if v.in_log => "이 커밋에서 바뀐 파일이 없어요",
+            _ if v.vcs == Vcs::Svn => "바뀐 내용이 없어요. 마지막으로 받은 것과 똑같아요",
+            _ => "바뀐 내용이 없어요. 마지막 커밋과 똑같아요",
         };
         let r = RECT { left, top: area.top + scale(20), right, bottom: area.top + scale(120) };
         text(dc, a.fonts.body, msg, &r, C_SOFT, DT_CENTER | DT_WORDBREAK | DT_NOPREFIX);
@@ -538,7 +770,11 @@ unsafe fn paint_page(dc: HDC, page: &RECT, v: &mut DiffView) {
 
     let half = (page.right - scale(14) - page.left - scale(10) - scale(2)) / 2;
     let sides = [page.left + scale(10), page.left + scale(10) + half + scale(2)];
-    let heads = [("수정 전", "마지막 커밋"), ("수정 후", "지금 폴더에 있는 것")];
+    let heads = match v.vcs {
+        _ if v.in_log => [("수정 전", "이 커밋 바로 전"), ("수정 후", "이 커밋")],
+        Vcs::Git => [("수정 전", "마지막 커밋"), ("수정 후", "지금 폴더에 있는 것")],
+        Vcs::Svn => [("수정 전", "마지막으로 받은 것"), ("수정 후", "지금 폴더에 있는 것")],
+    };
     for (x, (name, what)) in sides.into_iter().zip(heads) {
         let r = RECT { left: x + scale(10), top: page.top + scale(52), right: x + half, bottom: area.top - scale(4) };
         text(dc, a.fonts.strong, name, &r, C_TEXT, DT_LEFT | ONE_LINE);
@@ -557,20 +793,28 @@ unsafe fn paint_page(dc: HDC, page: &RECT, v: &mut DiffView) {
         let r = RECT { left: sides[0], top, right: sides[1] + half, bottom: top + i.h };
         let f = &v.files()[i.file];
         match i.what {
+            What::Message => {
+                if let Some(c) = v.picked_commit().map(|i| &v.commits()[i]) {
+                    let line = RECT { left: r.left + scale(10), top: r.top + scale(4), right: r.right - scale(10), bottom: r.top + scale(24) };
+                    let who = format!("{} · {} · {}", c.short(v.vcs), c.author, c.date);
+                    text(dc, a.fonts.ui, &who, &line, C_SOFT, DT_LEFT | DT_END_ELLIPSIS | ONE_LINE);
+                    text(dc, a.fonts.body, &c.message, &RECT { top: r.top + scale(28), bottom: r.bottom, ..line }, C_TEXT, WRAP);
+                }
+            }
             What::Head => paint_head(dc, &r, f),
             What::Note => text(dc, a.fonts.ui, &f.note, &RECT { left: r.left + scale(10), ..r }, C_SOFT, DT_LEFT | DT_END_ELLIPSIS | ONE_LINE),
             What::Line(n) => paint_row(dc, &r, sides, half, &f.rows[n], &i.breaks),
         }
     }
     // the file whose lines are at the top keeps its name there
-    if let Some(i) = v.items.get(first).filter(|_| v.picked.is_none()) {
+    if let Some(i) = v.items.get(first).filter(|i| v.picked_index().is_none() && !matches!(i.what, What::Message)) {
         let r = RECT { left: sides[0], top: area.top, right: sides[1] + half, bottom: area.top + head_h() };
         fill(dc, &r, C_SURFACE);
         paint_head(dc, &r, &v.files()[i.file]);
     }
     RestoreDC(dc, saved);
     // names can be clicked where they are not under the one at the top
-    if v.picked.is_none() {
+    if v.picked_index().is_none() && !v.in_log {
         let mut from = area.top;
         if let Some(i) = v.items.get(first) {
             a.home_items.push((RECT { left: sides[0], top: from, right: sides[1] + half, bottom: from + head_h() }, HomeItem::DiffFile(i.file)));

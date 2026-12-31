@@ -99,6 +99,10 @@ pub(crate) enum HomeItem {
     DiffPrev,
     DiffNext,
     DiffReload,
+    DiffNow, // changes not committed yet
+    DiffLog, // the commits
+    DiffCommit(usize), // index into them
+    DiffMore, // older ones
     HomeOpen, // from a list page back to the home page
     ReposOpen,
     ReposScan,
