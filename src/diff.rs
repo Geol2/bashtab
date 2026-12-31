@@ -105,18 +105,18 @@ pub struct Diff {
     pub more: usize, // files left out
 }
 
-/// What keeps the versions of `dir`: the nearest folder up from it tells.
-pub fn vcs_of(dir: &Path) -> Option<(Vcs, PathBuf)> {
-    dir.ancestors().find_map(|d| {
-        let vcs = if d.join(".git").exists() {
-            Vcs::Git
-        } else if d.join(".svn").is_dir() {
-            Vcs::Svn
-        } else {
-            return None;
-        };
-        Some((vcs, d.to_path_buf()))
-    })
+/// What keeps the versions of `dir`, and the top folder of each: the nearest
+/// first, and git before svn when both have the same one.
+pub fn roots(dir: &Path) -> Vec<(Vcs, PathBuf)> {
+    let mut found: Vec<(Vcs, PathBuf)> = Vec::new();
+    for d in dir.ancestors() {
+        for (vcs, here) in [(Vcs::Git, d.join(".git").exists()), (Vcs::Svn, d.join(".svn").is_dir())] {
+            if here && found.iter().all(|f| f.0 != vcs) {
+                found.push((vcs, d.to_path_buf()));
+            }
+        }
+    }
+    found
 }
 
 /// What reads a folder: the programs are looked up in `env`.
@@ -124,6 +124,7 @@ pub struct Reader {
     pub mintty: String,
     pub env: Env,
     pub dir: String,
+    pub svn: Option<PathBuf>, // top folder of svn; None = read git
 }
 
 impl Reader {
@@ -131,17 +132,15 @@ impl Reader {
         find_git(&self.mintty, &self.env).ok_or_else(|| "git을 찾지 못했어요".into())
     }
 
-    fn svn(&self) -> Result<Option<(PathBuf, PathBuf)>, String> {
-        match vcs_of(Path::new(&self.dir)) {
-            Some((Vcs::Svn, root)) => Ok(Some((svn::find(&self.env)?, root))),
-            _ => Ok(None), // git also knows folders without a .git, and says what is wrong
-        }
+    fn svn(&self) -> Result<Option<(PathBuf, &Path)>, String> {
+        // git also knows folders without a .git, and says what is wrong
+        self.svn.as_ref().map(|root| Ok((svn::find(&self.env)?, root.as_path()))).transpose()
     }
 
     /// Changes not committed yet.
     pub fn now(&self) -> Result<Diff, String> {
         match self.svn()? {
-            Some((exe, root)) => svn::read(&exe, &self.env, &root),
+            Some((exe, root)) => svn::read(&exe, &self.env, root),
             None => read(&self.git()?, &self.env, &self.dir),
         }
     }
@@ -149,7 +148,7 @@ impl Reader {
     /// The last `limit` commits, the newest first.
     pub fn log(&self, limit: usize) -> Result<Vec<Commit>, String> {
         match self.svn()? {
-            Some((exe, root)) => svn::log(&exe, &self.env, &root, limit),
+            Some((exe, root)) => svn::log(&exe, &self.env, root, limit),
             None => log(&self.git()?, &self.env, &self.dir, limit),
         }
     }
@@ -157,7 +156,7 @@ impl Reader {
     /// What one commit changed.
     pub fn commit(&self, id: &str) -> Result<Diff, String> {
         match self.svn()? {
-            Some((exe, root)) => svn::commit(&exe, &self.env, &root, id),
+            Some((exe, root)) => svn::commit(&exe, &self.env, root, id),
             None => commit(&self.git()?, &self.env, &self.dir, id),
         }
     }
@@ -228,7 +227,7 @@ pub fn read(git: &Path, env: &Env, dir: &str) -> Result<Diff, String> {
     };
     let (out, cut) = git(&root, &[&DIFF[..], &[&base, "--"]].concat())?;
     let mut files = parse(&out, cut);
-    let (names, _) = git(&root, &["ls-files", "--others", "--exclude-standard", "-z"])?;
+    let (names, _) = git(&root, &["ls-files", "--others", "--exclude-standard", "--exclude=.svn", "-z"])?;
     let mut budget = MAX_BYTES;
     let names: Vec<_> = names.split(|&b| b == 0).filter(|n| !n.is_empty()).collect();
     let more = (files.len() + names.len()).saturating_sub(MAX_FILES);
@@ -642,6 +641,19 @@ pub(crate) mod tests {
         assert!(v[0].note.contains("줄바꿈"));
     }
 
+    #[test]
+    fn finds_git_and_svn() {
+        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap();
+        let top = std::env::temp_dir().join(format!("bashtab-roots-{}", now.as_nanos()));
+        let (both, inner) = (top.join("both"), top.join(r"both\inner"));
+        std::fs::create_dir_all(both.join(".svn")).unwrap();
+        std::fs::create_dir_all(both.join(".git")).unwrap();
+        std::fs::create_dir_all(inner.join(".svn")).unwrap();
+        assert_eq!(roots(&both), [(Vcs::Git, both.clone()), (Vcs::Svn, both.clone())]);
+        assert_eq!(roots(&inner), [(Vcs::Svn, inner.clone()), (Vcs::Git, both.clone())]);
+        let _ = std::fs::remove_dir_all(&top);
+    }
+
     /// With a real git: BASHTAB_TEST_GIT=…\git.exe
     #[test]
     fn reads_a_repository() {
@@ -672,6 +684,8 @@ pub(crate) mod tests {
         put("한 글.txt", b"1\ntwo\n3\n");
         put("안쪽\\new.txt", "새것\n".as_bytes());
         put("staged", b"s\n");
+        std::fs::create_dir_all(dir.join(".svn")).unwrap();
+        put(r".svn\wc.db", b"x"); // the folder is one of svn too
         put("bin", b"\0\x01");
         g(&["add", "staged"]);
         std::fs::remove_file(dir.join("gone")).unwrap();
@@ -679,6 +693,7 @@ pub(crate) mod tests {
         let want = [("bin", Kind::New), ("gone", Kind::Deleted), ("staged", Kind::New), ("안쪽/new.txt", Kind::New), ("한 글.txt", Kind::Changed)];
         assert_eq!(names(&now), want.map(|(n, k)| (n.to_string(), k)));
         assert_eq!(show(&now.files[4]), ["1=1 1", "2:2 > 2:two", "3=3 3"]);
+        std::fs::remove_dir_all(dir.join(".svn")).unwrap();
         g(&["add", "."]);
         g(&["commit", "-qm", "둘째 커밋\n\n자세한 설명"]);
         let commits = log(&git, &env, &inside, 10).unwrap();

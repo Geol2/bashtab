@@ -64,6 +64,7 @@ pub(crate) fn home_click(i: usize) {
         HomeItem::ReposScan => repos_view::scan(),
         HomeItem::DiffAll => diff_view::select(None),
         HomeItem::DiffFile(i) => diff_view::select(Some(i)),
+        HomeItem::DiffVcs(vcs) => diff_view::choose(vcs),
         HomeItem::DiffPrev => diff_view::jump(-1),
         HomeItem::DiffNext => diff_view::jump(1),
         HomeItem::DiffReload => diff_view::reload(),

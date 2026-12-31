@@ -9,6 +9,7 @@ use windows_sys::Win32::Graphics::Gdi::*;
 
 use crate::commands::{Cmd, CmdRow};
 use crate::convert_ui::*;
+use crate::diff::Vcs;
 use crate::drag::*;
 use crate::find_view;
 use crate::github_view;
@@ -96,6 +97,7 @@ pub(crate) enum HomeItem {
     Convert(Tool),
     DiffAll, // the changes of every file
     DiffFile(usize), // of one, index into its list
+    DiffVcs(Vcs), // of git or svn, in a folder that has both
     DiffPrev,
     DiffNext,
     DiffReload,
