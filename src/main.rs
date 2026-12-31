@@ -42,6 +42,7 @@ mod smooth;
 mod ssh;
 mod ssh_view;
 mod status;
+mod svn;
 mod tabs;
 mod update;
 mod win;
@@ -325,7 +326,7 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
                 if a.tabs.get(a.active).is_some_and(Tab::is_home) {
                     read_branches(); // another program may have switched them
                 }
-                diff_view::reload(); // files may have been edited
+                diff_view::shown(); // files may have been edited
                 focus_active();
                 redraw_active();
                 return 0;

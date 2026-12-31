@@ -215,7 +215,7 @@ pub(crate) fn tab_menu(i: usize) {
         items.push((0, String::new()));
     }
     if diff_view::tab_folder(t).is_some() {
-        items.push((MENU_DIFF, "변경 내용 보기 (git)".into()));
+        items.push((MENU_DIFF, "변경 내용 보기".into()));
         items.push((0, String::new()));
     }
     if !t.is_home() {
