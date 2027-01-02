@@ -20,6 +20,9 @@ final class TerminalText: LocalProcessTerminalView {
     private var frames: AnyObject? // CADisplayLink, from macOS 14
     private var typed = 0.0
 
+    enum Keep { case nothing, asking, drawing }
+    static var keep = Keep.drawing // TEMP: see Trial.swift
+
     override func setMarkedText(_ string: Any, selectedRange: NSRange, replacementRange: NSRange) {
         super.setMarkedText(string, selectedRange: selectedRange, replacementRange: replacementRange)
         awake()
@@ -61,7 +64,7 @@ final class TerminalText: LocalProcessTerminalView {
     /// window that fills it the next letters then wait for its slow frames.
     private func awake() {
         typed = CACurrentMediaTime()
-        guard #available(macOS 14, *), frames == nil, window != nil, isUsingMetalRenderer else { return }
+        guard #available(macOS 14, *), frames == nil, Self.keep != .nothing, window != nil, isUsingMetalRenderer else { return }
         let link = displayLink(target: self, selector: #selector(frame(_:)))
         link.preferredFrameRateRange = CAFrameRateRange(minimum: 60, maximum: 120, preferred: 120)
         link.add(to: .main, forMode: .common)
@@ -71,7 +74,7 @@ final class TerminalText: LocalProcessTerminalView {
     @available(macOS 14, *)
     @objc private func frame(_ link: CADisplayLink) {
         guard CACurrentMediaTime() - typed < 1 else { return rest() }
-        requestRedraw()
+        if Self.keep == .drawing { requestRedraw() }
     }
 
     private func rest() {

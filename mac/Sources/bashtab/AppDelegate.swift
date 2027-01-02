@@ -152,7 +152,30 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             item("이전 탭", #selector(previousTab), "\t", [.control, .shift]),
             item("다음 탭", #selector(nextTab), "\t", [.control]), line(),
         ] + (1...9).map { item($0 == 9 ? "마지막 탭" : "\($0)번째 탭", #selector(selectTab(_:)), "\($0)", tag: $0) })
+        add("시험", [item("타이핑 시험 (1분)", #selector(trial), ""), line()] // TEMP
+            + Trial.Way.allCases.map { item($0.name, #selector(way(_:)), "", tag: $0.rawValue) })
         return main
+    }
+
+    // TEMP: see Trial.swift
+    @objc func way(_ item: NSMenuItem) {
+        guard let view = store.activePane?.view, let way = Trial.Way(rawValue: item.tag) else { return }
+        Trial.use(way, view)
+        item.menu?.items.forEach { $0.state = $0 === item ? .on : .off }
+    }
+
+    @objc func trial() {
+        guard let view = store.activePane?.view else { return }
+        Task {
+            let report = await Trial.run(view, window)
+            guard !report.isEmpty else { return }
+            NSPasteboard.general.clearContents()
+            NSPasteboard.general.setString(report, forType: .string)
+            let alert = NSAlert()
+            alert.messageText = "시험이 끝났어요. 결과를 복사해 두었으니 대화창에 붙여 넣어 주세요."
+            alert.informativeText = report
+            alert.runModal()
+        }
     }
 
     @objc func newTerminal() { store.open(.shell, in: store.tab.isHome ? nil : store.activePane?.folder) }

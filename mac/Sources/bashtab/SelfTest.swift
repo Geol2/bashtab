@@ -117,6 +117,7 @@ final class SelfTest {
         check(awake > 24 && asleep < 10, "it draws all the time only while typing: \(awake) frames, then \(asleep)")
         store.type("\u{5}\u{15}")
         await speed("the shell")
+        print(await Trial.run(view, window)) // TEMP
         store.type("zsh -f\r")
         await wait(1)
         await speed("zsh")
