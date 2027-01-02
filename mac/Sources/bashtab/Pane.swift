@@ -125,6 +125,7 @@ struct TerminalHost: NSViewRepresentable {
 final class TerminalBox: NSView {
     private let pane: Pane
     private let store: Store
+    private var shown = false
 
     init(_ pane: Pane, _ store: Store) {
         (self.pane, self.store) = (pane, store)
@@ -142,11 +143,6 @@ final class TerminalBox: NSView {
         addSubview(pane.view)
         pane.view.menu = terminalMenu()
         needsLayout = true
-        // typing goes to the chosen terminal as soon as its tab is shown
-        DispatchQueue.main.async { [weak self] in
-            guard let self, self.store.activePane === self.pane else { return }
-            self.store.focusTerminal()
-        }
     }
 
     override func layout() {
@@ -156,6 +152,10 @@ final class TerminalBox: NSView {
         guard pane.view.superview === self, bounds.width > 60, bounds.height > 40 else { return }
         pane.view.frame = bounds.insetBy(dx: 6, dy: 4)
         pane.start()
+        // typing goes to the chosen terminal as soon as its tab is shown;
+        // before this SwiftUI may still move the view, which loses the focus
+        if !shown, store.activePane === pane { store.focusTerminal() }
+        shown = true
     }
 
     private func terminalMenu() -> NSMenu {

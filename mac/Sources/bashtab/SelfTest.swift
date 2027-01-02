@@ -45,7 +45,7 @@ final class SelfTest {
         store.open(.shell)
         await until("the shell starts") { self.screen.contains(where: { "%$#".contains($0) }) }
         check(store.tabs.count == 1 && !store.tab.isHome, "the home tab becomes the terminal")
-        check(window.firstResponder === store.activePane?.view, "the terminal has the keyboard")
+        check(window.firstResponder === store.activePane?.view, "the terminal has the keyboard, not \(String(describing: window.firstResponder))")
 
         keyboard("echo 안녕$((40+2)) $LANG\r")
         await until("typing reaches the shell") { self.screen.contains("안녕42") && self.screen.contains("UTF-8") }
@@ -68,7 +68,7 @@ final class SelfTest {
         store.type(keys("lsof -i:‹포트›/x"))
         keyboard("80")
         await until("the cursor is in the blank") { self.screen.contains("lsof -i:80/x") }
-        store.type("\u{15}")
+        store.type("\u{5}\u{15}") // to the end, and erase the line
 
         store.split()
         store.split()

@@ -51,6 +51,15 @@ jobs:
           mkdir -p "$RUNNER_TEMP/screens"
           BASHTAB_SELFTEST="$RUNNER_TEMP/screens" mac/dist/bashtab.app/Contents/MacOS/bashtab
 
+      - name: TEMP pictures in the log
+        if: always()
+        run: |
+          cd "$RUNNER_TEMP/screens"
+          for f in *.png; do
+            sips -Z 1080 -s format jpeg -s formatOptions 60 "$f" --out "${f%.png}.jpg" >/dev/null
+            echo "PIC ${f%.png} $(base64 -i "${f%.png}.jpg" | tr -d '\n')"
+          done
+
       - uses: actions/upload-artifact@v4
         if: always()
         with:
