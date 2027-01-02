@@ -33,13 +33,11 @@ jobs:
           path: target/release/bashtab.exe
           if-no-files-found: error
 
-  # On a v* tag: publish the exe to the GitHub release and point the
-  # Scoop manifest (bucket/bashtab.json) at it.
+  # On a v* tag: publish the exe to the GitHub release.
   release:
     if: startsWith(github.ref, 'refs/tags/v')
     needs: build
     runs-on: ubuntu-latest
-    # Creates the release and pushes the Scoop manifest to main.
     permissions:
       contents: write
     env:
@@ -63,9 +61,33 @@ jobs:
             gh release create "$TAG" dist/bashtab.exe --title "bashtab $TAG" --generate-notes
           fi
 
-      - name: Update Scoop manifest
+  # On a v* tag: open a pull request that points the Scoop manifest
+  # (bucket/bashtab.json) at the release. main only takes pull requests.
+  # Needs Settings > Actions > General > "Allow GitHub Actions to create and
+  # approve pull requests".
+  scoop:
+    needs: release
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: ${{ github.ref_name }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: bashtab
+          path: dist
+
+      - name: Open a pull request for the Scoop manifest
         run: |
           version="${TAG#v}"
+          branch="scoop/$version"
           hash=$(sha256sum dist/bashtab.exe | cut -d' ' -f1)
           url="https://github.com/Geol2/bashtab/releases/download/$TAG/bashtab.exe"
           jq --arg v "$version" --arg u "$url" --arg h "$hash" \
@@ -74,7 +96,11 @@ jobs:
           if git diff --quiet; then exit 0; fi
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git switch -c "$branch"
           git commit -am "scoop: bashtab $version"
-          # main may have moved while the build ran
-          git pull --rebase origin main
-          git push origin HEAD:main
+          # a re-run replaces the branch of the run before it
+          git push --force origin "$branch"
+          if [ "$(gh pr list --head "$branch" --state open --json number --jq length)" = 0 ]; then
+            gh pr create --base main --head "$branch" --title "scoop: bashtab $version" \
+              --body "Scoop으로 설치한 사람이 $TAG 을 받도록 버전과 해시를 갱신합니다. 병합해야 반영됩니다."
+          fi
