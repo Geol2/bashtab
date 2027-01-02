@@ -16,6 +16,7 @@ final class TerminalText: LocalProcessTerminalView {
     private var key = false // the window had the keyboard
     private var watch: Timer?
     private var cursor: NSView?
+    private var cursorColor: NSColor?
 
     override func setMarkedText(_ string: Any, selectedRange: NSRange, replacementRange: NSRange) {
         super.setMarkedText(string, selectedRange: selectedRange, replacementRange: replacementRange)
@@ -24,7 +25,13 @@ final class TerminalText: LocalProcessTerminalView {
         caret = caretFrame
         key = window?.isKeyWindow == true
         // the cursor would show beside the letter, which is at its place
-        if let view = subviews.first(where: { !($0 is NSTextView) && $0.frame == caret }) {
+        if isUsingMetalRenderer {
+            if cursorColor == nil {
+                cursorColor = caretColor
+                caretColor = .clear
+                feed(text: "") // draws it again
+            }
+        } else if let view = subviews.first(where: { !($0 is NSTextView) && $0.frame == caret }) {
             view.isHidden = true
             cursor = view
         }
@@ -57,6 +64,11 @@ final class TerminalText: LocalProcessTerminalView {
     private func done() {
         watch?.invalidate()
         cursor?.isHidden = false
+        if let color = cursorColor {
+            cursorColor = nil
+            caretColor = color
+            feed(text: "")
+        }
         (watch, marked, cursor) = (nil, nil, nil)
     }
 

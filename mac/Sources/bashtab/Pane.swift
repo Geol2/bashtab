@@ -142,6 +142,9 @@ final class TerminalBox: NSView {
         super.viewDidMoveToWindow()
         guard window != nil else { return }
         addSubview(pane.view)
+        // Without this every key waits for the window server to let go of the
+        // last picture. It stays as it was on a Mac that can't do it.
+        try? pane.view.setUseMetal(true)
         pane.view.menu = terminalMenu()
         needsLayout = true
     }

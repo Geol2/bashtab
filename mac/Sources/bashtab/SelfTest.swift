@@ -92,6 +92,7 @@ final class SelfTest {
         }
         store.fontName = ""
 
+        check(view.isUsingMetalRenderer, "the terminal is drawn by the graphics processor")
         await speed("the shell")
         store.type("zsh -f\r")
         await wait(1)
