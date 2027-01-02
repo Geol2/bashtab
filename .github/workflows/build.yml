@@ -74,6 +74,7 @@ jobs:
         run: |
           ditto -xk bashtab-mac.zip "$RUNNER_TEMP/app"
           codesign --verify --strict "$RUNNER_TEMP/app/bashtab.app"
+          xattr -cr "$RUNNER_TEMP/app/bashtab.app"
           open "$RUNNER_TEMP/app/bashtab.app"
           sleep 5
           pgrep -x bashtab

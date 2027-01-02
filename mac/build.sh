@@ -36,6 +36,9 @@ tar xf "$fonts" -C "$app/Contents/Resources/Fonts" D2KodingLigatureNerdFont-Regu
 cp .build/checkouts/SwiftTerm/LICENSE "$app/Contents/Resources/SwiftTerm-LICENSE.txt"
 cp Resources/Info.plist "$app/Contents/"
 
+# the checkout is read-only, and xattr cannot clear the quarantine of such a file
+chmod -R u+w "$app"
+
 # the same version as the Windows program
 version=$(sed -n 's/^version = "\(.*\)"/\1/p' ../Cargo.toml | head -1)
 for key in CFBundleShortVersionString CFBundleVersion; do
