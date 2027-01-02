@@ -43,9 +43,9 @@ final class SelfTest {
         picture("1-home-empty")
 
         store.open(.shell)
-        await until("the shell starts") { self.screen.contains(where: { "%$#".contains($0) }) }
+        await until("the terminal has the keyboard") { self.window.firstResponder === self.store.activePane?.view }
+        await until("the shell starts") { self.screen.contains("$ ") || self.screen.contains("% ") }
         check(store.tabs.count == 1 && !store.tab.isHome, "the home tab becomes the terminal")
-        check(window.firstResponder === store.activePane?.view, "the terminal has the keyboard, not \(String(describing: window.firstResponder))")
 
         keyboard("echo 안녕$((40+2)) $LANG\r")
         await until("typing reaches the shell") { self.screen.contains("안녕42") && self.screen.contains("UTF-8") }
@@ -64,6 +64,15 @@ final class SelfTest {
         store.type("git status\r")
         await wait(1)
         picture("2-terminal")
+
+        // what an input method does while 한 is put together and then ended
+        let view = store.activePane!.view
+        for part in ["ㅎ", "하", "한"] { view.setMarkedText(part, selectedRange: NSRange(location: 1, length: 0), replacementRange: NSRange(location: NSNotFound, length: 0)) }
+        check(!screen.contains("ㅎ"), "letters still being put together are not typed")
+        view.insertText("한", replacementRange: NSRange(location: NSNotFound, length: 0))
+        view.insertText("글", replacementRange: NSRange(location: NSNotFound, length: 0))
+        await until("Korean is typed once") { self.screen.contains("한글") && !self.screen.contains("한한") }
+        store.type("\u{5}\u{15}")
 
         store.type(keys("lsof -i:‹포트›/x"))
         keyboard("80")
