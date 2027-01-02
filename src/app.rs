@@ -7,6 +7,8 @@ use std::ptr::null_mut;
 use windows_sys::Win32::Foundation::*;
 use windows_sys::Win32::Graphics::Gdi::*;
 
+use crate::audio::Format;
+use crate::audio_view::Audio;
 use crate::commands::{Cmd, CmdRow};
 use crate::convert_ui::*;
 use crate::diff::Vcs;
@@ -95,6 +97,9 @@ pub(crate) enum HomeItem {
     Momentum, // sign in, or the account
     ImagesOpen,
     Convert(Tool),
+    AudioOpen,
+    Audio(Format),
+    AudioStop,
     DiffAll, // the changes of every file
     DiffFile(usize), // of one, index into its list
     DiffVcs(Vcs), // of git or svn, in a folder that has both
@@ -204,6 +209,7 @@ pub(crate) struct App {
     pub(crate) drag: Option<Drag>,
     pub(crate) resize: Option<Sash>, // pane border being dragged
     pub(crate) converting: Option<Tool>, // the image conversion running (one at a time)
+    pub(crate) audio: Audio,
 }
 
 // Single-threaded Win32 UI; the window procedure is the only user.

@@ -93,7 +93,7 @@ fn winget_failure(code: Option<u32>) -> String {
 /// winget.exe on PATH (normally the App Installer alias in
 /// %LOCALAPPDATA%\Microsoft\WindowsApps), if it answers `--version`. The
 /// alias is a 0-byte reparse point, so it is looked up without following it.
-fn find_winget() -> Option<PathBuf> {
+pub(crate) fn find_winget() -> Option<PathBuf> {
     let path = std::env::var_os("PATH")?;
     std::env::split_paths(&path)
         .filter(|d| d.is_absolute()) // never a winget.exe in the current directory
@@ -114,7 +114,7 @@ fn find_winget() -> Option<PathBuf> {
 /// through the shell, not std::process: bashtab is a GUI program with no
 /// standard handles, and Command would hand those null handles to winget,
 /// leaving its window blank and unable to take answers.
-fn run_winget(exe: &Path, args: &[&str]) -> Option<u32> {
+pub(crate) fn run_winget(exe: &Path, args: &[&str]) -> Option<u32> {
     let params = args.join(" ");
     unsafe {
         let mut sei: SHELLEXECUTEINFOW = zeroed();

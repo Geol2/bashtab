@@ -9,6 +9,7 @@ use windows_sys::Win32::System::Registry::*;
 use windows_sys::Win32::UI::WindowsAndMessaging::*;
 
 use crate::app::*;
+use crate::audio_view;
 use crate::commands::*;
 use crate::diff_view;
 use crate::drag::*;
@@ -356,6 +357,7 @@ pub(crate) unsafe fn paint(hwnd: HWND) {
                 Some((Page::Ssh, _)) => ssh_view::paint(mem, &page),
                 Some((Page::Rdp, _)) => rdp_view::paint(mem, &page),
                 Some((Page::Images, _)) => images_view::paint(mem, &page),
+                Some((Page::Audio, _)) => audio_view::paint(mem, &page),
                 None => paint_home(mem, &page),
             }
             paint_nav_tip(mem);

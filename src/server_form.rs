@@ -1,5 +1,5 @@
 //! The window that adds a server to ~/.ssh/config, or a PC to the Remote
-//! Desktop list.
+//! Desktop list. It also asks for the link on the YouTube page.
 
 use std::mem::{size_of, zeroed};
 use std::ptr::{null, null_mut};
@@ -14,6 +14,8 @@ use windows_sys::Win32::UI::Input::KeyboardAndMouse::*;
 use windows_sys::Win32::UI::WindowsAndMessaging::*;
 
 use crate::app::*;
+use crate::audio::{self, Format};
+use crate::audio_view;
 use crate::convert_ui::file_dialog;
 use crate::paint::*;
 use crate::rdp;
@@ -32,6 +34,7 @@ const FOLDER: (&str, &str) = ("폴더 (목록에서 묶을 이름)", "예: 회�
 pub(crate) enum Kind {
     Ssh,
     Rdp,
+    Audio(Format),
 }
 
 /// Label and example of each field.
@@ -49,18 +52,22 @@ const RDP_FIELDS: [(&str, &str); 4] = [
     ("포트", "3389"),
     FOLDER,
 ];
+const AUDIO_FIELDS: [(&str, &str); 1] = [("유튜브 링크 (내 영상이나 허용된 영상만)", "예: https://youtu.be/…")];
 
 impl Kind {
     fn fields(self) -> &'static [(&'static str, &'static str)] {
         match self {
             Kind::Ssh => &SSH_FIELDS,
             Kind::Rdp => &RDP_FIELDS,
+            Kind::Audio(_) => &AUDIO_FIELDS,
         }
     }
     fn title(self) -> &'static str {
         match self {
             Kind::Ssh => "서버 추가",
             Kind::Rdp => "원격 데스크톱 PC 추가",
+            Kind::Audio(Format::Mp3) => "MP3로 뽑기",
+            Kind::Audio(Format::M4a) => "M4A로 뽑기",
         }
     }
     fn height(self) -> i32 {
@@ -162,7 +169,8 @@ pub(crate) fn show(kind: Kind, values: &[&str]) {
             child("BUTTON", "찾아보기", 0, ID_BROWSE, RECT { left: right - scale(84), top, right, bottom: top + scale(25) });
         }
         let top = scale(kind.height() - 24 - 30);
-        child("BUTTON", "저장", BS_DEFPUSHBUTTON as u32, IDOK, RECT { left: right - scale(184), top, right: right - scale(96), bottom: top + scale(30) });
+        let ok = if let Kind::Audio(_) = kind { "뽑기" } else { "저장" };
+        child("BUTTON", ok, BS_DEFPUSHBUTTON as u32, IDOK, RECT { left: right - scale(184), top, right: right - scale(96), bottom: top + scale(30) });
         child("BUTTON", "취소", 0, IDCANCEL, RECT { left: right - scale(88), top, right, bottom: top + scale(30) });
         ShowWindow(f.hwnd, SW_SHOW);
         SetFocus(f.edits[0]);
@@ -177,7 +185,12 @@ fn field(i: usize) -> String {
 
 fn save() {
     let f = form();
-    let added = match f.kind {
+    let kind = f.kind; // closing the window forgets it
+    let added = match kind {
+        Kind::Audio(format) => audio::video_id(&field(0)).map(|id| {
+            unsafe { DestroyWindow(f.hwnd) };
+            audio_view::start(format, id);
+        }),
         Kind::Ssh => {
             let new = NewHost { alias: field(0), host: field(1), user: field(2), port: field(3), key: field(KEY_FILE), folder: field(5) };
             ssh::add(&ssh_view::ssh_dir(), &new)
@@ -186,9 +199,10 @@ fn save() {
     };
     match added {
         Ok(()) => {
-            match f.kind {
+            match kind {
                 Kind::Ssh => ssh_view::reload(),
                 Kind::Rdp => rdp_view::reload(),
+                Kind::Audio(_) => return, // closed already
             }
             unsafe { DestroyWindow(f.hwnd) };
         }
