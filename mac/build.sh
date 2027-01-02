@@ -1,12 +1,15 @@
 #!/bin/bash
-# Builds dist/bashtab.app on a Mac:  mac/build.sh [debug]
-# The release build runs on both Apple silicon and Intel.
+# Builds dist/bashtab.app on a Mac:  mac/build.sh [debug|selftest]
+# The release build runs on both Apple silicon and Intel. "selftest" is as fast
+# as the release build, but can use its own window (SelfTest.swift).
 set -euo pipefail
 cd "$(dirname "$0")"
 
 config=${1:-release}
 archs=(arm64 x86_64)
-[[ $config == debug ]] && archs=("$(uname -m)")
+flags=()
+[[ $config == release ]] || archs=("$(uname -m)")
+[[ $config == selftest ]] && config=release flags=(-Xswiftc -DDEBUG)
 
 app=dist/bashtab.app
 rm -rf "$app"
@@ -15,7 +18,7 @@ mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 # can't run the build plugin in SwiftTerm
 bins=()
 for arch in "${archs[@]}"; do
-  args=(-c "$config" --triple "$arch-apple-macosx13.0" --product bashtab --force-resolved-versions)
+  args=(-c "$config" --triple "$arch-apple-macosx13.0" --product bashtab --force-resolved-versions ${flags[@]+"${flags[@]}"})
   swift build "${args[@]}"
   bins+=("$(swift build "${args[@]}" --show-bin-path)/bashtab")
 done
@@ -56,6 +59,7 @@ sips -z 256 256 ../icon.png --out "$icons/icon_128x128@2x.png" >/dev/null
 iconutil -c icns "$icons" -o "$app/Contents/Resources/bashtab.icns"
 
 # Apple silicon runs only signed programs; "-" signs without an Apple account
-codesign --force --sign - "$app"
+# (sign.sh does, for a release); the rest is as strict as it is there
+codesign --force --options runtime --entitlements bashtab.entitlements --sign - "$app"
 codesign --verify --strict "$app"
 echo "$PWD/$app ($version)"

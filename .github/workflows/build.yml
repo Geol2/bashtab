@@ -46,7 +46,7 @@ jobs:
       - name: Use the real window
         timeout-minutes: 20
         run: |
-          mac/build.sh debug
+          mac/build.sh selftest
           mkdir -p "$RUNNER_TEMP/screens"
           BASHTAB_SELFTEST="$RUNNER_TEMP/screens" mac/dist/bashtab.app/Contents/MacOS/bashtab
 
@@ -66,6 +66,20 @@ jobs:
         run: |
           mac/build.sh
           lipo mac/dist/bashtab.app/Contents/MacOS/bashtab -verify_arch arm64 x86_64
+
+      # not for pull requests: only what is on main or tagged gets the secrets
+      - name: Sign
+        if: github.event_name == 'push'
+        env:
+          MAC_CERTIFICATE: ${{ secrets.MAC_CERTIFICATE }}
+          MAC_CERTIFICATE_PASSWORD: ${{ secrets.MAC_CERTIFICATE_PASSWORD }}
+          NOTARY_KEY: ${{ secrets.NOTARY_KEY }}
+          NOTARY_KEY_ID: ${{ secrets.NOTARY_KEY_ID }}
+          NOTARY_ISSUER_ID: ${{ secrets.NOTARY_ISSUER_ID }}
+        run: mac/sign.sh
+
+      - name: Pack
+        run: |
           ditto -ck --keepParent mac/dist/bashtab.app bashtab-mac.zip
           ls -l bashtab-mac.zip
 

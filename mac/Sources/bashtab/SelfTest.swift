@@ -92,6 +92,18 @@ final class SelfTest {
         }
         store.fontName = ""
 
+        await speed("the shell")
+        store.type("zsh -f\r")
+        await wait(1)
+        await speed("zsh")
+        store.type("PS1='\\e[44m%n\\e[0m %~ %# '; clear; ls -la /usr/bin | head -200\r")
+        await wait(1)
+        await speed("zsh on a full screen")
+        store.type("exit\r")
+        await wait(0.5)
+        store.type("clear\r")
+        await wait(0.5)
+
         store.type(keys("lsof -i:‹포트›/x"))
         keyboard("80")
         await until("the cursor is in the blank") { self.screen.contains("lsof -i:80/x") }
@@ -169,6 +181,30 @@ final class SelfTest {
         view.insertText("", replacementRange: none)
         view.unmarkText()
         store.type("\u{5}\u{15}")
+    }
+
+    /// How long a key takes to show, and how long the program is busy with it.
+    private func speed(_ what: String) async {
+        let view = store.activePane!.view
+        var shown: [Double] = [], busy: [Double] = []
+        for i in 0..<40 {
+            let before = view.caretFrame, start = CACurrentMediaTime()
+            keyboard(String(Character(UnicodeScalar(97 + UInt8(i % 26)))))
+            var last = CACurrentMediaTime(), longest = last - start
+            while view.caretFrame == before, last - start < 1 {
+                try? await Task.sleep(nanoseconds: 300_000)
+                let now = CACurrentMediaTime()
+                (longest, last) = (max(longest, now - last), now)
+            }
+            shown.append((last - start) * 1000)
+            busy.append(longest * 1000)
+            await wait(0.06)
+        }
+        (shown, busy) = (shown.sorted(), busy.sorted())
+        let text = String(format: "median %.1f ms, slowest %.1f ms; busy %.1f ms, at most %.1f ms", shown[20], shown[39], busy[20], busy[39])
+        check(shown[20] < 50, "\(what): typing shows quickly: \(text)")
+        store.type("\u{5}\u{15}")
+        await wait(0.2)
     }
 
     /// Edges of what is drawn in the two cells at `cell`, in pixels of the last picture.
