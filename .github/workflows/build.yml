@@ -56,8 +56,23 @@ jobs:
           name: bashtab-mac-screens
           path: ${{ runner.temp }}/screens/*.png
 
+  # says in seconds what is wrong with the secrets, before a Mac is asked for
+  mac-secrets:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check
+        env:
+          MAC_CERTIFICATE: ${{ secrets.MAC_CERTIFICATE }}
+          MAC_CERTIFICATE_PASSWORD: ${{ secrets.MAC_CERTIFICATE_PASSWORD }}
+          NOTARY_KEY: ${{ secrets.NOTARY_KEY }}
+          NOTARY_KEY_ID: ${{ secrets.NOTARY_KEY_ID }}
+          NOTARY_ISSUER_ID: ${{ secrets.NOTARY_ISSUER_ID }}
+        run: python3 mac/check_secrets.py
+
   # the program people get
   mac-app:
+    needs: mac-secrets
     runs-on: macos-26
     steps:
       - uses: actions/checkout@v4
