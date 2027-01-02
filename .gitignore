@@ -1,2 +1,4 @@
 target/
 .idea/
+mac/.build/
+mac/dist/

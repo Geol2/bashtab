@@ -33,6 +33,41 @@ jobs:
           path: target/release/bashtab.exe
           if-no-files-found: error
 
+  # The Mac app (mac/). Apart from the Windows jobs, so that neither holds
+  # the other back.
+  mac:
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Test
+        run: swift test --package-path mac
+
+      - name: Use the real window
+        timeout-minutes: 20
+        run: |
+          mac/build.sh debug
+          mkdir -p "$RUNNER_TEMP/screens"
+          BASHTAB_SELFTEST="$RUNNER_TEMP/screens" mac/dist/bashtab.app/Contents/MacOS/bashtab
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: bashtab-mac-screens
+          path: ${{ runner.temp }}/screens/*.png
+
+      - name: Build
+        run: |
+          mac/build.sh
+          lipo mac/dist/bashtab.app/Contents/MacOS/bashtab -verify_arch arm64 x86_64
+          ditto -ck --keepParent mac/dist/bashtab.app bashtab-mac.zip
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bashtab-mac
+          path: bashtab-mac.zip
+          if-no-files-found: error
+
   # On a v* tag: publish the exe to the GitHub release and point the
   # Scoop manifest (bucket/bashtab.json) at it.
   release:
@@ -78,3 +113,20 @@ jobs:
           # main may have moved while the build ran
           git pull --rebase origin main
           git push origin HEAD:main
+
+  # On a v* tag: add the Mac app to the release.
+  release-mac:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [mac, release]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: bashtab-mac
+
+      - name: Add to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "$GITHUB_REF_NAME" bashtab-mac.zip --clobber --repo "$GITHUB_REPOSITORY"

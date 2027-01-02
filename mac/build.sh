@@ -1,0 +1,41 @@
+#!/bin/bash
+# Builds dist/bashtab.app on a Mac:  mac/build.sh [debug]
+# The release build runs on both Apple silicon and Intel.
+set -euo pipefail
+cd "$(dirname "$0")"
+
+config=${1:-release}
+args=(-c "$config")
+[[ $config == release ]] && args+=(--arch arm64 --arch x86_64)
+swift build "${args[@]}" --product bashtab
+bin=$(swift build "${args[@]}" --show-bin-path)
+
+app=dist/bashtab.app
+rm -rf "$app"
+mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
+cp "$bin/bashtab" "$app/Contents/MacOS/"
+cp ../recipes.txt Resources/ssh-tab.zsh "$app/Contents/Resources/"
+# SwiftTerm is MIT licensed: its notice goes with the program
+cp .build/checkouts/SwiftTerm/LICENSE "$app/Contents/Resources/SwiftTerm-LICENSE.txt"
+cp Resources/Info.plist "$app/Contents/"
+
+# the same version as the Windows program
+version=$(sed -n 's/^version = "\(.*\)"/\1/p' ../Cargo.toml | head -1)
+for key in CFBundleShortVersionString CFBundleVersion; do
+  /usr/libexec/PlistBuddy -c "Set :$key $version" "$app/Contents/Info.plist"
+done
+
+icons=$(mktemp -d)/bashtab.iconset
+mkdir "$icons"
+for size in 16 32 128 256; do
+  sips -z $size $size ../icon.png --out "$icons/icon_${size}x$size.png" >/dev/null
+done
+sips -z 32 32 ../icon.png --out "$icons/icon_16x16@2x.png" >/dev/null
+sips -z 64 64 ../icon.png --out "$icons/icon_32x32@2x.png" >/dev/null
+sips -z 256 256 ../icon.png --out "$icons/icon_128x128@2x.png" >/dev/null
+iconutil -c icns "$icons" -o "$app/Contents/Resources/bashtab.icns"
+
+# Apple silicon runs only signed programs; "-" signs without an Apple account
+codesign --force --sign - "$app"
+codesign --verify --strict "$app"
+echo "$PWD/$app ($version)"

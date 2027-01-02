@@ -1,0 +1,166 @@
+#if DEBUG
+import AppKit
+import BashtabCore
+import SwiftTerm
+
+/// Uses the real window the way a person would, with real clicks and keys,
+/// and leaves pictures of it: BASHTAB_SELFTEST=folder bashtab.app/…/bashtab.
+/// Ends with status 1 when something is not as expected. Debug builds only.
+@MainActor
+final class SelfTest {
+    static let out = ProcessInfo.processInfo.environment["BASHTAB_SELFTEST"].map { URL(fileURLWithPath: $0) }
+    static let folder: URL? = out.map {
+        let d = $0.appendingPathComponent("data")
+        let fm = FileManager.default
+        try? fm.removeItem(at: d)
+        for p in [".ssh", "web/.git", "api 서버", "notes"] { try! fm.createDirectory(at: d.appendingPathComponent(p), withIntermediateDirectories: true) }
+        try! "ref: refs/heads/feature/login\n".write(to: d.appendingPathComponent("web/.git/HEAD"), atomically: true, encoding: .utf8)
+        try! "# 폴더: 회사\nHost erp\n  HostName 10.0.0.5\n  User admin\n# 폴더:\nHost nowhere\n  HostName 127.0.0.1\n  Port 1\n"
+            .write(to: d.appendingPathComponent(".ssh/config"), atomically: true, encoding: .utf8)
+        try! d.appendingPathComponent("notes").path.write(to: d.appendingPathComponent("favorites.txt"), atomically: true, encoding: .utf8)
+        return d
+    }
+
+    private let store: Store
+    private let window: NSWindow
+    private var failures = 0
+
+    init(_ store: Store, _ window: NSWindow) { (self.store, self.window) = (store, window) }
+
+    func run() {
+        Task {
+            do { try await steps() } catch { check(false, "\(error)") }
+            print(failures == 0 ? "self test passed" : "self test: \(failures) failed")
+            fflush(stdout)
+            store.quit()
+            exit(failures == 0 ? 0 : 1)
+        }
+    }
+
+    private func steps() async throws {
+        let data = Self.folder!
+        await wait(1)
+        picture("1-home-empty")
+
+        store.open(.shell)
+        await until("the shell starts") { self.screen.contains(where: { "%$#".contains($0) }) }
+        check(store.tabs.count == 1 && !store.tab.isHome, "the home tab becomes the terminal")
+        check(window.firstResponder === store.activePane?.view, "the terminal has the keyboard")
+
+        keyboard("echo 안녕$((40+2)) $LANG\r")
+        await until("typing reaches the shell") { self.screen.contains("안녕42") && self.screen.contains("UTF-8") }
+        for name in ["api 서버", "web"] {
+            store.type("cd \(quoted(data.appendingPathComponent(name).path)) && clear\r")
+            await until("the tab is named after the folder") { self.store.activePane?.title.precomposedStringWithCanonicalMapping == name }
+        }
+        check(store.recent.count == 2 && store.recent[0].hasSuffix("/web"), "recent folders: \(store.recent)")
+
+        store.type("sleep 30\r")
+        await until("a running program is seen") { self.store.activePane?.running == "sleep" }
+        store.type("\u{3}")
+        await until("and seen to end") { self.store.activePane?.running == nil }
+
+        store.toggled = ["all:프로그램과 포트"]
+        store.type("git status\r")
+        await wait(1)
+        picture("2-terminal")
+
+        store.type(keys("lsof -i:‹포트›/x"))
+        keyboard("80")
+        await until("the cursor is in the blank") { self.screen.contains("lsof -i:80/x") }
+        store.type("\u{15}")
+
+        store.split()
+        store.split()
+        await until("a split starts in the same folder") {
+            self.store.tab.panes.count == 3 && self.store.tab.panes.allSatisfy { $0.folder?.hasSuffix("/web") == true && $0.view.process.running }
+        }
+        await wait(1)
+        let first = store.tab.panes[0].view
+        click(first.convert(NSPoint(x: first.bounds.midX, y: first.bounds.midY), to: nil))
+        await until("a click chooses a pane") { self.store.tab.focus == 0 }
+        picture("3-split")
+        keyboard("exit\r")
+        await until("exit closes one pane") { self.store.tab.panes.count == 2 }
+
+        store.newHome()
+        await wait(1)
+        picture("4-home")
+        // the first tab, in the part that macOS would take for the title bar
+        click(NSPoint(x: 120, y: window.contentView!.bounds.height - 14))
+        await until("a click chooses a tab") { self.store.active == 0 }
+        press("t", 17, .command)
+        await until("⌘T opens a terminal") { self.store.tabs.count == 3 && self.store.active == 2 }
+        store.move(store.tab, to: 0)
+        check(store.active == 0, "a moved tab stays shown")
+        store.closeTab(store.tab)
+        check(store.tabs.count == 2, "a tab at its prompt closes without asking")
+
+        store.select(1)
+        store.tab.page = .servers
+        await wait(0.7)
+        picture("5-servers")
+        store.open(.ssh("nowhere"))
+        await until("ssh offers to connect again") { self.screen.contains("다시 접속") }
+        picture("6-ssh")
+        let pane = store.activePane
+        keyboard("q")
+        await until("q closes the tab") { !self.store.tabs.contains { $0.panes.contains { $0 === pane } } }
+
+        store.newHome(.options)
+        await wait(0.7)
+        picture("7-options")
+        await wait(1.2)
+        let saved = Session.load(data.appendingPathComponent("session.json"))
+        check(saved?.tabs.map(\.panes.count) == [2, 0], "the session is saved: \(String(describing: saved))")
+        let again = Store(scratch: data)
+        check(again.tabs.count == 2 && again.tabs[0].panes.first?.folder?.hasSuffix("/web") == true, "the tabs come back")
+    }
+
+    private var screen: String {
+        guard let view = store.activePane?.view else { return "" }
+        return String(decoding: view.withTerminal { $0.getBufferAsData() }, as: UTF8.self).replacingOccurrences(of: "\0", with: "")
+    }
+
+    private func check(_ ok: Bool, _ what: String) {
+        print(ok ? "ok    " : "FAILED", what)
+        if !ok { failures += 1 }
+    }
+
+    private func wait(_ seconds: Double) async { try? await Task.sleep(nanoseconds: UInt64(seconds * 1e9)) }
+
+    private func until(_ what: String, _ done: () -> Bool) async {
+        for _ in 0..<100 where !done() { await wait(0.1) }
+        check(done(), what)
+        if !done() { print(screen) }
+    }
+
+    private func keyboard(_ text: String) {
+        for c in text { press(String(c), c == "\r" ? 36 : 0, []) }
+    }
+
+    private func press(_ c: String, _ code: UInt16, _ mods: NSEvent.ModifierFlags) {
+        for type in [NSEvent.EventType.keyDown, .keyUp] {
+            NSApp.sendEvent(NSEvent.keyEvent(with: type, location: .zero, modifierFlags: mods, timestamp: ProcessInfo.processInfo.systemUptime,
+                                             windowNumber: window.windowNumber, context: nil, characters: c, charactersIgnoringModifiers: c,
+                                             isARepeat: false, keyCode: code)!)
+        }
+    }
+
+    private func click(_ at: NSPoint) {
+        // a view that follows the mouse waits for the button to come up
+        for type in [NSEvent.EventType.leftMouseUp, .leftMouseDown] {
+            let e = NSEvent.mouseEvent(with: type, location: at, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                                       windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!
+            if type == .leftMouseUp { NSApp.postEvent(e, atStart: false) } else { NSApp.sendEvent(e) }
+        }
+    }
+
+    /// Draws the window into a file, which needs no permission to record the screen.
+    private func picture(_ name: String) {
+        guard let view = window.contentView?.superview, let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { return }
+        view.cacheDisplay(in: view.bounds, to: rep)
+        try? rep.representation(using: .png, properties: [:])?.write(to: Self.out!.appendingPathComponent(name + ".png"))
+    }
+}
+#endif
