@@ -13,7 +13,7 @@ final class TerminalText: LocalProcessTerminalView {
     private var marked: (text: Any, selected: NSRange, replacement: NSRange)?
     private var caret = CGRect.zero
     private var watch: Timer?
-    private var cursor: NSView? // the cursor
+    private var cursor: NSView?
 
     override func setMarkedText(_ string: Any, selectedRange: NSRange, replacementRange: NSRange) {
         super.setMarkedText(string, selectedRange: selectedRange, replacementRange: replacementRange)
