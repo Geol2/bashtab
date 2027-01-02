@@ -3,6 +3,7 @@ import Foundation
 
 // What the shells are doing, asked from macOS, so nothing has to be added to
 // the user's own shell settings.
+@MainActor
 enum Processes {
     /// The folder a process is in.
     static func folder(of pid: pid_t) -> String? {

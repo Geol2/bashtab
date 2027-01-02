@@ -5,7 +5,7 @@ import SwiftUI
 
 /// One terminal: a shell, or a connection to a server.
 @MainActor
-final class Pane: NSObject, ObservableObject, Identifiable, @preconcurrency LocalProcessTerminalViewDelegate {
+final class Pane: NSObject, ObservableObject, Identifiable, LocalProcessTerminalViewDelegate {
     let profile: Profile
     let view: LocalProcessTerminalView
     @Published private(set) var folder: String?

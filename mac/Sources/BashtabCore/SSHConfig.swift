@@ -3,7 +3,7 @@
 
 import Foundation
 
-public struct Host: Equatable {
+public struct Server: Equatable {
     public let alias: String
     public internal(set) var host = "" // HostName; empty when the alias is the address
     public internal(set) var user = ""
@@ -34,14 +34,14 @@ public struct SSHConfig {
 
     /// Servers in the config and the files it includes, in file order within
     /// each folder; those in no folder are last.
-    public func load() -> [Group<Host>] {
-        var out: [Host] = []
+    public func load() -> [Group<Server>] {
+        var out: [Server] = []
         read(file, 0, &out)
         let all = grouped(out) { $0.folder }
         return all.filter { !$0.name.isEmpty } + all.filter { $0.name.isEmpty }
     }
 
-    private func read(_ file: URL, _ depth: Int, _ out: inout [Host]) {
+    private func read(_ file: URL, _ depth: Int, _ out: inout [Server]) {
         guard let data = try? Data(contentsOf: file) else { return }
         var current: [Int] = [] // hosts the lines apply to
         var folder = ""
@@ -55,7 +55,7 @@ public struct SSHConfig {
             case "host":
                 current = args.filter(isName).map { alias in
                     if let known = out.firstIndex(where: { $0.alias == alias }) { return known }
-                    out.append(Host(alias: alias, folder: folder))
+                    out.append(Server(alias: alias, folder: folder))
                     return out.count - 1
                 }
             case "match":
@@ -64,7 +64,7 @@ public struct SSHConfig {
                 for f in args.flatMap(included) { read(f, depth + 1, &out) }
             case "hostname", "user", "port":
                 guard let value = args.first else { continue }
-                let field: WritableKeyPath<Host, String> = key == "hostname" ? \.host : key == "user" ? \.user : \.port
+                let field: WritableKeyPath<Server, String> = key == "hostname" ? \.host : key == "user" ? \.user : \.port
                 for i in current where out[i][keyPath: field].isEmpty { // like ssh, the first one counts
                     out[i][keyPath: field] = value
                 }

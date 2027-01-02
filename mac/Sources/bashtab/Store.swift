@@ -31,7 +31,7 @@ final class Store: ObservableObject {
     @Published private(set) var favorites: [String] = []
     @Published private(set) var recent: [String] = []
     @Published private(set) var branches: [String: String] = [:]
-    @Published private(set) var servers: [BashtabCore.Group<Host>] = []
+    @Published private(set) var servers: [BashtabCore.Group<Server>] = []
     @Published private(set) var commands: [BashtabCore.Group<Command>] = []
     @Published private(set) var newVersion: String?
     @Published var adding = false // the form for a new server is open

@@ -119,7 +119,7 @@ final class SelfTest {
 
     private var screen: String {
         guard let view = store.activePane?.view else { return "" }
-        return String(decoding: view.withTerminal { $0.getBufferAsData() }, as: UTF8.self).replacingOccurrences(of: "\0", with: "")
+        return String(decoding: view.getBufferAsData(), as: UTF8.self).replacingOccurrences(of: "\0", with: "")
     }
 
     private func check(_ ok: Bool, _ what: String) {
