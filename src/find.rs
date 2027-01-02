@@ -20,6 +20,8 @@ pub(crate) struct Recipe {
     git_bash: Option<&'static str>,
     linux: Option<&'static str>,
     wsl: Option<&'static str>,
+    #[cfg(test)]
+    mac: Option<&'static str>, // only the Mac app (mac/) shows these
 }
 
 impl Recipe {
@@ -72,6 +74,8 @@ fn parse(text: &'static str) -> Vec<Recipe> {
             "Git Bash" => r.git_bash = Some(value),
             "리눅스" => r.linux = Some(value),
             "WSL" => r.wsl = Some(value),
+            #[cfg(test)]
+            "맥" => r.mac = Some(value),
             _ => {}
         }
     }
@@ -186,12 +190,12 @@ mod tests {
         assert_eq!(recipes().len(), blocks);
         for l in RECIPES.lines().filter(|l| !l.is_empty() && !l.starts_with(['#', '['])) {
             let key = l.split_once(": ").map(|(k, _)| k);
-            assert!(matches!(key, Some("찾는 말" | "설명" | "주의" | "명령" | "Git Bash" | "리눅스" | "WSL")), "{l}");
+            assert!(matches!(key, Some("찾는 말" | "설명" | "주의" | "명령" | "Git Bash" | "리눅스" | "WSL" | "맥" | "맥 설명")), "{l}");
         }
         for r in recipes() {
             assert!(!r.group.is_empty(), "{}", r.name);
             assert!(!r.words.is_empty() && !r.help.is_empty(), "{}", r.name);
-            let cmds: Vec<_> = [r.any, r.git_bash, r.linux, r.wsl].into_iter().flatten().collect();
+            let cmds: Vec<_> = [r.any, r.git_bash, r.linux, r.wsl, r.mac].into_iter().flatten().collect();
             assert!(!cmds.is_empty(), "{}", r.name);
             for c in cmds {
                 assert_eq!(c.matches('‹').count(), c.matches('›').count(), "{c}");

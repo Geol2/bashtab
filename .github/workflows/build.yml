@@ -33,6 +33,86 @@ jobs:
           path: target/release/bashtab.exe
           if-no-files-found: error
 
+  # The Mac app (mac/). Apart from the Windows jobs, so that neither holds
+  # the other back.
+  mac:
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Test
+        run: swift test --package-path mac --force-resolved-versions
+
+      - name: Use the real window
+        timeout-minutes: 20
+        run: |
+          mac/build.sh selftest
+          mkdir -p "$RUNNER_TEMP/screens"
+          BASHTAB_SELFTEST="$RUNNER_TEMP/screens" mac/dist/bashtab.app/Contents/MacOS/bashtab
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: bashtab-mac-screens
+          path: ${{ runner.temp }}/screens/*.png
+
+  # says in seconds what is wrong with the secrets, before a Mac is asked for
+  mac-secrets:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check
+        env:
+          MAC_CERTIFICATE: ${{ secrets.MAC_CERTIFICATE }}
+          MAC_CERTIFICATE_PASSWORD: ${{ secrets.MAC_CERTIFICATE_PASSWORD }}
+          NOTARY_KEY: ${{ secrets.NOTARY_KEY }}
+          NOTARY_KEY_ID: ${{ secrets.NOTARY_KEY_ID }}
+          NOTARY_ISSUER_ID: ${{ secrets.NOTARY_ISSUER_ID }}
+        run: python3 mac/check_secrets.py
+
+  # the program people get
+  mac-app:
+    needs: mac-secrets
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build
+        run: |
+          mac/build.sh
+          lipo mac/dist/bashtab.app/Contents/MacOS/bashtab -verify_arch arm64 x86_64
+
+      # a pull request from a fork gets no secrets, and its app stays unsigned
+      - name: Sign
+        env:
+          MAC_CERTIFICATE: ${{ secrets.MAC_CERTIFICATE }}
+          MAC_CERTIFICATE_PASSWORD: ${{ secrets.MAC_CERTIFICATE_PASSWORD }}
+          NOTARY_KEY: ${{ secrets.NOTARY_KEY }}
+          NOTARY_KEY_ID: ${{ secrets.NOTARY_KEY_ID }}
+          NOTARY_ISSUER_ID: ${{ secrets.NOTARY_ISSUER_ID }}
+        run: mac/sign.sh
+
+      - name: Pack
+        run: |
+          ditto -ck --keepParent mac/dist/bashtab.app bashtab-mac.zip
+          ls -l bashtab-mac.zip
+
+      # unpacked the way they get it
+      - name: Start it
+        run: |
+          ditto -xk bashtab-mac.zip "$RUNNER_TEMP/app"
+          codesign --verify --strict "$RUNNER_TEMP/app/bashtab.app"
+          xattr -cr "$RUNNER_TEMP/app/bashtab.app"
+          open "$RUNNER_TEMP/app/bashtab.app"
+          sleep 5
+          pgrep -x bashtab
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bashtab-mac
+          path: bashtab-mac.zip
+          if-no-files-found: error
+
   # On a v* tag: publish the exe to the GitHub release.
   release:
     if: startsWith(github.ref, 'refs/tags/v')
@@ -104,3 +184,20 @@ jobs:
             gh pr create --base main --head "$branch" --title "scoop: bashtab $version" \
               --body "Scoop으로 설치한 사람이 $TAG 을 받도록 버전과 해시를 갱신합니다. 병합해야 반영됩니다."
           fi
+
+  # On a v* tag: add the Mac app to the release.
+  release-mac:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [mac, mac-app, release]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: bashtab-mac
+
+      - name: Add to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "$GITHUB_REF_NAME" bashtab-mac.zip --clobber --repo "$GITHUB_REPOSITORY"
