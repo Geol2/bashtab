@@ -13,7 +13,7 @@ final class TerminalText: LocalProcessTerminalView {
     private var marked: (text: Any, selected: NSRange, replacement: NSRange)?
     private var caret = CGRect.zero
     private var watch: Timer?
-    private var hidden: NSView? // the cursor
+    private var cursor: NSView? // the cursor
 
     override func setMarkedText(_ string: Any, selectedRange: NSRange, replacementRange: NSRange) {
         super.setMarkedText(string, selectedRange: selectedRange, replacementRange: replacementRange)
@@ -23,7 +23,7 @@ final class TerminalText: LocalProcessTerminalView {
         // the cursor would show beside the letter, which is at its place
         if let view = subviews.first(where: { !($0 is NSTextView) && $0.frame == caret }) {
             view.isHidden = true
-            hidden = view
+            cursor = view
         }
         align()
         guard watch == nil else { return }
@@ -44,8 +44,8 @@ final class TerminalText: LocalProcessTerminalView {
 
     private func done() {
         watch?.invalidate()
-        hidden?.isHidden = false
-        (watch, marked, hidden) = (nil, nil, nil)
+        cursor?.isHidden = false
+        (watch, marked, cursor) = (nil, nil, nil)
     }
 
     /// The cursor moved, because the echo arrived: go after it.
