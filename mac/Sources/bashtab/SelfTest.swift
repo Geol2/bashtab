@@ -107,6 +107,12 @@ final class SelfTest {
         store.type("PS1='\\e[44m%n\\e[0m %~ %# '; clear; ls -la /usr/bin | head -200\r")
         await wait(1)
         await speed("zsh on a full screen")
+        let frame = window.frame
+        window.setFrame(window.screen!.visibleFrame, display: true)
+        store.type("clear; ls -la /usr/bin | head -300\r")
+        await wait(1)
+        await speed("zsh in a window of \(Int(window.frame.width))x\(Int(window.frame.height))")
+        window.setFrame(frame, display: true)
         store.type("exit\r")
         await wait(0.5)
         store.type("clear\r")

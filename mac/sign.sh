@@ -45,10 +45,22 @@ codesign --verify --strict "$app"
 
 ditto -ck --keepParent "$app" "$tmp/app.zip"
 notary=(--key "$tmp/key.p8" --key-id "$NOTARY_KEY_ID" --issuer "$NOTARY_ISSUER_ID")
-xcrun notarytool submit "$tmp/app.zip" "${notary[@]}" --wait --timeout 30m --output-format json > "$tmp/result.json" || true
-if [[ $(plutil -extract status raw "$tmp/result.json" || true) != Accepted ]]; then
-  cat "$tmp/result.json"
-  id=$(plutil -extract id raw "$tmp/result.json") && xcrun notarytool log "$id" "${notary[@]}"
+# only a release has to wait for as long as Apple takes
+minutes=10
+[[ ${GITHUB_REF:-} == refs/tags/* ]] && minutes=120
+echo "signed; asking Apple at $(date +%T)"
+xcrun notarytool submit "$tmp/app.zip" "${notary[@]}" --no-progress --output-format json > "$tmp/result.json" || { cat "$tmp/result.json"; exit 1; }
+id=$(plutil -extract id raw "$tmp/result.json")
+xcrun notarytool wait "$id" "${notary[@]}" --timeout "${minutes}m" || true
+xcrun notarytool info "$id" "${notary[@]}" --output-format json > "$tmp/result.json"
+status=$(plutil -extract status raw "$tmp/result.json")
+echo "Apple at $(date +%T): $status"
+if [[ $status == "In Progress" && ${GITHUB_REF:-} != refs/tags/* ]]; then
+  echo "::warning::Apple is not done yet: this app is signed, but not notarized"
+  exit 0
+fi
+if [[ $status != Accepted ]]; then
+  xcrun notarytool log "$id" "${notary[@]}" || true
   echo "::error::Apple did not notarize the app"
   exit 1
 fi
