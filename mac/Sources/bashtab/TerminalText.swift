@@ -50,19 +50,14 @@ final class TerminalText: LocalProcessTerminalView {
 
     override func insertText(_ string: Any, replacementRange: NSRange) {
         done()
-        super.insertText(string, replacementRange: replacementRange)
-    }
-
-    /// What is typed goes to the shell here.
-    override func send(source: TerminalView, data: ArraySlice<UInt8>) {
         awake()
-        super.send(source: source, data: data)
+        super.insertText(string, replacementRange: replacementRange)
     }
 
     /// Draws every frame until a second after the last key. A display that
     /// changes its rate (ProMotion) slows down when nothing is drawn, and in a
     /// window that fills it the next letters then wait for its slow frames.
-    private func awake() {
+    func awake() {
         typed = CACurrentMediaTime()
         guard #available(macOS 14, *), frames == nil, Self.keep != .nothing, window != nil, isUsingMetalRenderer else { return }
         let link = displayLink(target: self, selector: #selector(frame(_:)))

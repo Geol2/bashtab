@@ -7,6 +7,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private var store: Store!
     private var window: NSWindow!
     private var focusWatch: NSKeyValueObservation?
+    private var keyWatch: Any?
 
     func applicationDidFinishLaunching(_ note: Notification) {
         #if DEBUG
@@ -39,6 +40,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         store.window = window
         focusWatch = window.observe(\.firstResponder) { [weak self] window, _ in
             MainActor.assumeIsolated { self?.store.focused(window.firstResponder) }
+        }
+        keyWatch = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+            MainActor.assumeIsolated { (self?.window.firstResponder as? TerminalText)?.awake() }
+            return event
         }
         NSApp.mainMenu = menu()
         window.makeKeyAndOrderFront(nil)

@@ -91,7 +91,7 @@ enum Trial {
             use(way, view)
             await wait(1.4)
             Pictures.shared.start()
-            var typed: [(at: Double, rested: Bool)] = []
+            var typed: [(at: Double, answered: Double, rested: Bool)] = []
             for i in 0..<30 {
                 let rested = i % 8 == 7
                 await wait(rested ? 1.3 : Double.random(in: 0.08...0.2))
@@ -100,13 +100,13 @@ enum Trial {
                 let start = CACurrentMediaTime()
                 // the shell has answered
                 while view.caretFrame == before, CACurrentMediaTime() - start < 0.5 { try? await Task.sleep(nanoseconds: 300_000) }
-                typed.append((start, rested))
+                typed.append((start, CACurrentMediaTime(), rested))
             }
             await wait(0.4)
             let pictures = Pictures.shared.stop()
-            // the first picture asked for after the answer, which takes 3 ms
+            // the first picture asked for with the answer
             let late = typed.compactMap { key in
-                pictures.first { $0.asked > key.at + 0.002 && $0.shown > 0 }.map { (ms: ($0.shown - key.at) * 1000, rested: key.rested) }
+                pictures.first { $0.asked > max(key.at + 0.002, key.answered - 0.002) && $0.shown > 0 }.map { (ms: ($0.shown - key.at) * 1000, rested: key.rested) }
             }
             let quick = late.filter { !$0.rested }.map(\.ms).sorted(), rested = late.filter(\.rested).map(\.ms)
             let waits = pictures.map { ($0.given - $0.asked) * 1000 }
