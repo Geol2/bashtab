@@ -181,14 +181,39 @@ final class SelfTest {
             let at = view.window!.convertFromScreen(view.firstRect(forCharacterRange: NSRange(location: 0, length: 1), actualRange: nil))
             return abs(view.convert(at, from: nil).minX - start.minX - 2 * start.width) < 1
         }
-        await wait(0.2)
-        picture("next \(font)")
-        let after = ink(start)
+        let (after, _) = await drawn(start, "next \(font)")
         check(before != nil && after != nil && zip(before!, after!).allSatisfy { abs($0 - $1) <= 1 },
               "\(font): a syllable stays in its place: \(before ?? []) then \(after ?? [])")
         view.insertText("", replacementRange: none)
         view.unmarkText()
         store.type("\u{5}\u{15}")
+
+        // and it never goes missing in between
+        var took: [Double] = []
+        for _ in 0..<12 {
+            await wait(0.15)
+            view.setMarkedText("한", selectedRange: NSRange(location: 1, length: 0), replacementRange: none)
+            await wait(0.1)
+            view.insertText("한", replacementRange: none)
+            view.setMarkedText("ㅇ", selectedRange: NSRange(location: 1, length: 0), replacementRange: none)
+            await wait(0.05)
+            took.append(await drawn(start, "next \(font)").seconds)
+            view.insertText("", replacementRange: none)
+            store.type("\u{5}\u{15}")
+        }
+        check(took.max()! < 0.5, "\(font): an ended syllable is drawn at once: \(took.map { Int($0 * 1000) }) ms")
+    }
+
+    /// The ink in the cells at `cell` as soon as there is some, and how long that took.
+    private func drawn(_ cell: CGRect, _ name: String) async -> (ink: [Int]?, seconds: Double) {
+        let start = CACurrentMediaTime()
+        while true {
+            let asked = CACurrentMediaTime() - start
+            picture(name)
+            if let found = ink(cell) { return (found, asked) }
+            if asked > 3 { return (nil, asked) }
+            await wait(0.02)
+        }
     }
 
     /// Whether the last picture has the cursor's color in the cell at `cell`.
