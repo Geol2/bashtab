@@ -47,6 +47,13 @@ final class TerminalText: LocalProcessTerminalView {
         super.insertText(string, replacementRange: replacementRange)
     }
 
+    /// A click on what Metal draws on is a click on the terminal: only that
+    /// gives it the keyboard.
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        let hit = super.hitTest(point)
+        return hit?.superview === self && hit?.layer is CAMetalLayer ? self : hit
+    }
+
     /// The input method leaves the letters as they are: they are done.
     override func unmarkText() {
         finish()

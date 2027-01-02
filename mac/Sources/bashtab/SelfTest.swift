@@ -93,6 +93,13 @@ final class SelfTest {
         store.fontName = ""
 
         check(view.isUsingMetalRenderer, "the terminal is drawn by the graphics processor")
+        var seen = false
+        for _ in 0..<12 where !seen { // it blinks
+            picture("cursor")
+            seen = cursorSeen(at: view.caretFrame)
+            await wait(0.15)
+        }
+        check(seen, "the cursor is seen")
         await speed("the shell")
         store.type("zsh -f\r")
         await wait(1)
@@ -182,6 +189,15 @@ final class SelfTest {
         view.insertText("", replacementRange: none)
         view.unmarkText()
         store.type("\u{5}\u{15}")
+    }
+
+    /// Whether the last picture has the cursor's color in the cell at `cell`.
+    private func cursorSeen(at cell: CGRect) -> Bool {
+        guard let image = last.flatMap({ NSBitmapImageRep(data: $0) }), let view = store.activePane?.view else { return false }
+        let scale = CGFloat(image.pixelsWide) / window.frame.width
+        let r = view.convert(cell, to: nil)
+        let color = image.colorAt(x: Int(r.midX * scale), y: Int((window.frame.height - r.midY) * scale))?.usingColorSpace(.deviceRGB)
+        return color.map { $0.redComponent > 0.4 && $0.redComponent > 2 * $0.blueComponent } ?? false
     }
 
     /// How long a key takes to show, and how long the program is busy with it.
