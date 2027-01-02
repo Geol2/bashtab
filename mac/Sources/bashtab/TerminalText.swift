@@ -13,12 +13,18 @@ final class TerminalText: LocalProcessTerminalView {
     private var marked: (text: Any, selected: NSRange, replacement: NSRange)?
     private var caret = CGRect.zero
     private var watch: Timer?
+    private var hidden: NSView? // the cursor
 
     override func setMarkedText(_ string: Any, selectedRange: NSRange, replacementRange: NSRange) {
         super.setMarkedText(string, selectedRange: selectedRange, replacementRange: replacementRange)
         guard hasMarkedText() else { return done() }
         marked = (string, selectedRange, replacementRange)
         caret = caretFrame
+        // the cursor would show beside the letter, which is at its place
+        if let view = subviews.first(where: { !($0 is NSTextView) && $0.frame == caret }) {
+            view.isHidden = true
+            hidden = view
+        }
         align()
         guard watch == nil else { return }
         let timer = Timer(timeInterval: 1 / 60, repeats: true) { [weak self] _ in MainActor.assumeIsolated { self?.follow() } }
@@ -38,7 +44,8 @@ final class TerminalText: LocalProcessTerminalView {
 
     private func done() {
         watch?.invalidate()
-        (watch, marked) = (nil, nil)
+        hidden?.isHidden = false
+        (watch, marked, hidden) = (nil, nil, nil)
     }
 
     /// The cursor moved, because the echo arrived: go after it.
@@ -53,10 +60,12 @@ final class TerminalText: LocalProcessTerminalView {
         // the room left in the cells is after the letter: put half before it
         let all = NSRange(location: 0, length: text.length)
         let room = text.attribute(.kern, at: 0, effectiveRange: nil) as? CGFloat ?? 0
-        if room > 0.5, let old = text.attribute(.paragraphStyle, at: 0, effectiveRange: nil) as? NSParagraphStyle,
+        let scale = window?.backingScaleFactor ?? 2
+        let shift = (room / 2 * scale).rounded() / scale
+        if shift > 0, let old = text.attribute(.paragraphStyle, at: 0, effectiveRange: nil) as? NSParagraphStyle,
            let style = old.mutableCopy() as? NSMutableParagraphStyle {
-            style.firstLineHeadIndent += room / 2
-            container.containerSize.width += room / 2
+            style.firstLineHeadIndent += shift
+            container.containerSize.width += shift
             text.addAttribute(.paragraphStyle, value: style, range: all)
         }
         // the line the terminal writes on, from the top of the cell

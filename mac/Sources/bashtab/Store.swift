@@ -75,7 +75,7 @@ final class Store: ObservableObject {
         dir = scratch ?? fm.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("bashtab")
         try? fm.createDirectory(at: dir, withIntermediateDirectories: true)
         defaults = scratch == nil ? .standard : UserDefaults(suiteName: "bashtab-\(UUID().uuidString)")!
-        defaults.register(defaults: ["commands_panel": true, "restore_tabs": true, "font": "", "font_size": 13.0])
+        defaults.register(defaults: ["commands_panel": true, "restore_tabs": true, "font": "", "font_size": 14.0])
         panelOpen = defaults.bool(forKey: "commands_panel")
         toggled = Set(defaults.stringArray(forKey: "command_groups") ?? [])
         restores = defaults.bool(forKey: "restore_tabs")
@@ -270,7 +270,7 @@ final class Store: ObservableObject {
     }
 
     func zoom(_ by: Double) {
-        fontSize = by == 0 ? 13 : min(max(fontSize + by, 8), 32)
+        fontSize = by == 0 ? 14 : min(max(fontSize + by, 8), 32)
     }
 
     // MARK: folders, servers and commands
