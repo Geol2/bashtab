@@ -11,11 +11,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     func applicationDidFinishLaunching(_ note: Notification) {
         #if DEBUG
         let scratch = SelfTest.folder
+        let kind = scratch == nil ? NSWindow.self : AnySizeWindow.self
         #else
         let scratch: URL? = nil
+        let kind = NSWindow.self
         #endif
         store = Store(scratch: scratch)
-        window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1080, height: 700),
+        window = kind.init(contentRect: NSRect(x: 0, y: 0, width: 1080, height: 700),
                           styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView], backing: .buffered, defer: false)
         window.title = "bashtab"
         window.titleVisibility = .hidden

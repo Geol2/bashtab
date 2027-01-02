@@ -3,6 +3,11 @@ import AppKit
 import BashtabCore
 import SwiftTerm
 
+/// A window that can be larger than the display.
+final class AnySizeWindow: NSWindow {
+    override func constrainFrameRect(_ frame: NSRect, to screen: NSScreen?) -> NSRect { frame }
+}
+
 /// Uses the real window the way a person would, with real clicks and keys,
 /// and leaves pictures of it: BASHTAB_SELFTEST=folder bashtab.app/…/bashtab.
 /// Ends with status 1 when something is not as expected. Debug builds only.
@@ -114,8 +119,18 @@ final class SelfTest {
         await speed("zsh in a window of \(Int(window.frame.width))x\(Int(window.frame.height))")
         // as large as on a big display, though most of it is off this one
         window.setFrame(NSRect(x: 0, y: 0, width: 3000, height: 1700), display: true)
+        store.type("clear; ls -la /usr/bin | head -300\r")
         await wait(1)
-        await speed("zsh in a window of \(Int(window.frame.width))x\(Int(window.frame.height))")
+        for _ in 0..<2 { await speed("zsh in a window of \(Int(window.frame.width))x\(Int(window.frame.height))") }
+        window.setFrame(frame, display: true)
+        window.toggleFullScreen(nil)
+        await wait(3)
+        store.type("clear; ls -la /usr/bin | head -300\r")
+        await wait(1)
+        check(window.styleMask.contains(.fullScreen), "the window has the display for itself")
+        for _ in 0..<2 { await speed("zsh in full screen mode, \(Int(window.frame.width))x\(Int(window.frame.height))") }
+        window.toggleFullScreen(nil)
+        await wait(3)
         window.setFrame(frame, display: true)
         store.type("exit\r")
         await wait(0.5)
@@ -259,7 +274,7 @@ final class SelfTest {
             await wait(0.06)
         }
         (shown, busy, drawn) = (shown.sorted(), busy.sorted(), drawn.sorted())
-        let text = String(format: "median %.1f ms, slowest %.1f ms; busy %.1f ms, at most %.1f ms; drawn %.1f ms, slowest %.1f ms", shown[20], shown[39], busy[20], busy[39], drawn[20], drawn[39])
+        let text = String(format: "median %.1f ms, slowest %.1f ms; busy %.1f ms, at most %.1f ms; drawn %.1f ms", shown[20], shown[39], busy[20], busy[39], drawn[20]) + ", slowest " + drawn.suffix(5).map { String(Int($0)) }.joined(separator: " ")
         check(shown[20] < 50, "\(what): typing shows quickly: \(text)")
         store.type("\u{5}\u{15}")
         await wait(0.2)
