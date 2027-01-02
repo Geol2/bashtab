@@ -6,6 +6,7 @@
   <key>CFBundleName</key><string>bashtab</string>
   <key>CFBundleExecutable</key><string>bashtab</string>
   <key>CFBundleIconFile</key><string>bashtab</string>
+  <key>ATSApplicationFontsPath</key><string>Fonts</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleShortVersionString</key><string>0.0.0</string>
   <key>CFBundleVersion</key><string>0.0.0</string>

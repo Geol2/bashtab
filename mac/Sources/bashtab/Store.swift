@@ -255,8 +255,14 @@ final class Store: ObservableObject {
         }
     }
 
+    /// The font that comes with the program: Korean letters are exactly twice
+    /// as wide as Latin ones, and it has the icons some prompts use.
+    static let ownFont = "D2KodingLigatureNF"
+    static let systemFont = "system"
+
     var terminalFont: NSFont {
-        NSFont(name: fontName, size: fontSize) ?? .monospacedSystemFont(ofSize: fontSize, weight: .regular)
+        let named = fontName == Self.systemFont ? nil : NSFont(name: fontName.isEmpty ? Self.ownFont : fontName, size: fontSize)
+        return named ?? .monospacedSystemFont(ofSize: fontSize, weight: .regular)
     }
 
     private func applyFont() {

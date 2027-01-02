@@ -7,7 +7,7 @@ import SwiftUI
 @MainActor
 final class Pane: NSObject, ObservableObject, Identifiable, LocalProcessTerminalViewDelegate {
     let profile: Profile
-    let view: LocalProcessTerminalView
+    let view: TerminalText
     @Published private(set) var folder: String?
     private unowned let store: Store
     private var started = false
@@ -18,7 +18,7 @@ final class Pane: NSObject, ObservableObject, Identifiable, LocalProcessTerminal
         self.profile = profile
         self.store = store
         self.folder = folder
-        view = LocalProcessTerminalView(frame: NSRect(x: 0, y: 0, width: 800, height: 500))
+        view = TerminalText(frame: NSRect(x: 0, y: 0, width: 800, height: 500))
         super.init()
         view.processDelegate = self
         view.nativeBackgroundColor = .black

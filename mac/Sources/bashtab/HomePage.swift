@@ -304,7 +304,10 @@ private struct Options: View {
     @ObservedObject var store: Store
 
     private static let fonts = NSFontManager.shared.availableFontFamilies.filter { family in
-        NSFont(name: family, size: 12).map { $0.isFixedPitch } ?? false
+        guard !family.hasPrefix("D2Koding"), let font = NSFont(name: family, size: 100) else { return false }
+        // some fonts with the same width for every letter don't say so
+        func width(_ letter: String) -> CGFloat { (letter as NSString).size(withAttributes: [.font: font]).width }
+        return font.isFixedPitch || abs(width("i") - width("W")) < 0.1
     }
 
     private static let keys = [
@@ -318,7 +321,8 @@ private struct Options: View {
             Title("옵션")
             box("터미널 글꼴") {
                 Picker("글꼴", selection: $store.fontName) {
-                    Text("기본 (SF Mono)").tag("")
+                    Text("기본 (D2Coding)").tag("")
+                    Text("SF Mono").tag(Store.systemFont)
                     ForEach(Self.fonts, id: \.self) { Text($0).tag($0) }
                 }
                 .fixedSize()

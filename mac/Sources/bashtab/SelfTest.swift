@@ -24,6 +24,7 @@ final class SelfTest {
     private let store: Store
     private let window: NSWindow
     private var failures = 0
+    private var last: Data? // the last picture
 
     init(_ store: Store, _ window: NSWindow) { (self.store, self.window) = (store, window) }
 
@@ -73,6 +74,12 @@ final class SelfTest {
         view.insertText("글", replacementRange: NSRange(location: NSNotFound, length: 0))
         await until("Korean is typed once") { self.screen.contains("한글") && !self.screen.contains("한한") }
         store.type("\u{5}\u{15}")
+        check(store.terminalFont.fontName == Store.ownFont, "the terminal uses its own font, not \(store.terminalFont.fontName)")
+        for font in ["", Store.systemFont] {
+            store.fontName = font
+            try await composing(font.isEmpty ? "own font" : "system font")
+        }
+        store.fontName = ""
 
         store.type(keys("lsof -i:‹포트›/x"))
         keyboard("80")
@@ -126,6 +133,47 @@ final class SelfTest {
         check(again.tabs.count == 2 && again.tabs[0].panes.first?.folder?.hasSuffix("/web") == true, "the tabs come back")
     }
 
+    /// A syllable looks the same while it is put together as it does after.
+    private func composing(_ font: String) async throws {
+        let view = store.activePane!.view, none = NSRange(location: NSNotFound, length: 0)
+        store.type("clear\r")
+        await wait(0.6)
+        let start = view.caretFrame
+        view.setMarkedText("한", selectedRange: NSRange(location: 1, length: 0), replacementRange: none)
+        await wait(0.3)
+        picture("composing \(font)")
+        let before = ink(start)
+        // the next key ends the syllable and starts another at once
+        view.insertText("한", replacementRange: none)
+        view.setMarkedText("ㅇ", selectedRange: NSRange(location: 1, length: 0), replacementRange: none)
+        await until("\(font): the next letter goes after the syllable") {
+            let at = view.window!.convertFromScreen(view.firstRect(forCharacterRange: NSRange(location: 0, length: 1), actualRange: nil))
+            return abs(view.convert(at, from: nil).minX - start.minX - 2 * start.width) < 1
+        }
+        await wait(0.2)
+        picture("next \(font)")
+        let after = ink(start)
+        check(before != nil && after != nil && zip(before!, after!).allSatisfy { abs($0 - $1) <= 1 },
+              "\(font): a syllable stays in its place: \(before ?? []) then \(after ?? [])")
+        view.insertText("", replacementRange: none)
+        view.unmarkText()
+        store.type("\u{5}\u{15}")
+    }
+
+    /// Edges of what is drawn in the two cells at `cell`, in pixels of the last picture.
+    private func ink(_ cell: CGRect) -> [Int]? {
+        guard let image = last.flatMap({ NSBitmapImageRep(data: $0) }), let view = store.activePane?.view else { return nil }
+        let scale = CGFloat(image.pixelsWide) / window.frame.width
+        let r = view.convert(cell, to: nil)
+        let xs = Int(r.minX * scale)..<Int((r.minX + 2 * r.width) * scale)
+        let ys = Int((window.frame.height - r.maxY) * scale)..<Int((window.frame.height - r.minY) * scale)
+        var found: [(Int, Int)] = []
+        for x in xs { for y in ys where (image.colorAt(x: x, y: y)?.usingColorSpace(.deviceRGB)?.blueComponent ?? 0) > 0.5 { found.append((x - xs.lowerBound, y - ys.lowerBound)) } }
+        guard !found.isEmpty else { return nil }
+        let (x, y) = (found.map(\.0), found.map(\.1))
+        return [x.min()!, x.max()!, y.min()!, y.max()!]
+    }
+
     private var screen: String {
         guard let view = store.activePane?.view else { return "" }
         return String(decoding: view.getBufferAsData(), as: UTF8.self).replacingOccurrences(of: "\0", with: "")
@@ -172,7 +220,8 @@ final class SelfTest {
         p.arguments = ["-x", "-o", "-l", "\(window.windowNumber)", file.path]
         try? p.run()
         p.waitUntilExit()
-        check(FileManager.default.fileExists(atPath: file.path), "picture \(name)")
+        last = try? Data(contentsOf: file)
+        check(last != nil, "picture \(name)")
     }
 }
 #endif

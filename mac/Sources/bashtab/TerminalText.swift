@@ -1,0 +1,71 @@
+import AppKit
+import SwiftTerm
+
+/// The terminal view, with letters that are still being put together (한글)
+/// shown exactly where they will be once they are done.
+///
+/// SwiftTerm shows them in a text view over the terminal. It places that view
+/// only when a key is pressed, before the shell has echoed the syllable that
+/// the key ended, so the new letter covers that syllable. It also puts the
+/// letter at the left of its two cells, where the terminal centers it, and on
+/// a slightly different line.
+final class TerminalText: LocalProcessTerminalView {
+    private var marked: (text: Any, selected: NSRange, replacement: NSRange)?
+    private var caret = CGRect.zero
+    private var watch: Timer?
+
+    override func setMarkedText(_ string: Any, selectedRange: NSRange, replacementRange: NSRange) {
+        super.setMarkedText(string, selectedRange: selectedRange, replacementRange: replacementRange)
+        guard hasMarkedText() else { return done() }
+        marked = (string, selectedRange, replacementRange)
+        caret = caretFrame
+        align()
+        guard watch == nil else { return }
+        let timer = Timer(timeInterval: 1 / 60, repeats: true) { [weak self] _ in MainActor.assumeIsolated { self?.follow() } }
+        RunLoop.main.add(timer, forMode: .common)
+        watch = timer
+    }
+
+    override func insertText(_ string: Any, replacementRange: NSRange) {
+        done()
+        super.insertText(string, replacementRange: replacementRange)
+    }
+
+    override func unmarkText() {
+        done()
+        super.unmarkText()
+    }
+
+    private func done() {
+        watch?.invalidate()
+        (watch, marked) = (nil, nil)
+    }
+
+    /// The cursor moved, because the echo arrived: go after it.
+    private func follow() {
+        guard let marked, window != nil else { return done() }
+        if caretFrame != caret { setMarkedText(marked.text, selectedRange: marked.selected, replacementRange: marked.replacement) }
+    }
+
+    private func align() {
+        guard let overlay = subviews.lazy.compactMap({ $0 as? NSTextView }).last, let text = overlay.textStorage, text.length > 0,
+              let layout = overlay.layoutManager, let container = overlay.textContainer else { return }
+        // the room left in the cells is after the letter: put half before it
+        let all = NSRange(location: 0, length: text.length)
+        let room = text.attribute(.kern, at: 0, effectiveRange: nil) as? CGFloat ?? 0
+        if room > 0.5, let old = text.attribute(.paragraphStyle, at: 0, effectiveRange: nil) as? NSParagraphStyle,
+           let style = old.mutableCopy() as? NSMutableParagraphStyle {
+            style.firstLineHeadIndent += room / 2
+            container.containerSize.width += room / 2
+            text.addAttribute(.paragraphStyle, value: style, range: all)
+        }
+        // the line the terminal writes on, from the top of the cell
+        let natural = ceil(font.ascender - font.descender + font.leading)
+        let below = ceil(font.leading - font.descender) + floor(max(0, caret.height - natural) / 2)
+        layout.ensureLayout(for: container)
+        let glyph = layout.glyphIndexForCharacter(at: 0)
+        let line = layout.lineFragmentRect(forGlyphAt: glyph, effectiveRange: nil).minY + layout.location(forGlyphAt: glyph).y
+        let down = caret.height - below - line
+        if abs(down) > 0.1 { text.addAttribute(.baselineOffset, value: -down, range: all) }
+    }
+}

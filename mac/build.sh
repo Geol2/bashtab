@@ -22,6 +22,16 @@ done
 lipo -create "${bins[@]}" -output "$app/Contents/MacOS/bashtab"
 [[ $config == release ]] && strip -x "$app/Contents/MacOS/bashtab"
 cp ../recipes.txt Resources/ssh-tab.zsh "$app/Contents/Resources/"
+# the terminal font (D2Coding with icons, under the SIL Open Font License)
+fonts=.build/D2Coding-3.5.1.tar.xz
+sum=acdc66f5df6e64a7e1d41f89930b163da5345cf45f7dd08e41a98da255002c95
+if ! echo "$sum  $fonts" | shasum -a 256 -c - >/dev/null 2>&1; then
+  curl -fsSL --retry 3 https://github.com/ryanoasis/nerd-fonts/releases/download/v3.5.1/D2Coding.tar.xz -o "$fonts"
+  echo "$sum  $fonts" | shasum -a 256 -c -
+fi
+mkdir "$app/Contents/Resources/Fonts"
+tar xf "$fonts" -C "$app/Contents/Resources/Fonts" D2KodingLigatureNerdFont-Regular.ttf D2KodingLigatureNerdFont-Bold.ttf OFL.txt
+
 # SwiftTerm is MIT licensed: its notice goes with the program
 cp .build/checkouts/SwiftTerm/LICENSE "$app/Contents/Resources/SwiftTerm-LICENSE.txt"
 cp Resources/Info.plist "$app/Contents/"
