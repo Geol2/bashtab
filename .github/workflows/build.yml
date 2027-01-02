@@ -67,9 +67,8 @@ jobs:
           mac/build.sh
           lipo mac/dist/bashtab.app/Contents/MacOS/bashtab -verify_arch arm64 x86_64
 
-      # not for pull requests: only what is on main or tagged gets the secrets
+      # a pull request from a fork gets no secrets, and its app stays unsigned
       - name: Sign
-        if: github.event_name == 'push'
         env:
           MAC_CERTIFICATE: ${{ secrets.MAC_CERTIFICATE }}
           MAC_CERTIFICATE_PASSWORD: ${{ secrets.MAC_CERTIFICATE_PASSWORD }}

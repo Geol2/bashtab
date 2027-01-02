@@ -13,9 +13,11 @@ if [[ -z ${MAC_CERTIFICATE:-} ]]; then
   echo "::notice::no MAC_CERTIFICATE secret: the Mac app is not notarized"
   exit 0
 fi
+missing=()
 for name in MAC_CERTIFICATE_PASSWORD NOTARY_KEY NOTARY_KEY_ID NOTARY_ISSUER_ID; do
-  [[ -n ${!name:-} ]] || { echo "::error::the secret $name is missing"; exit 1; }
+  [[ -n ${!name:-} ]] || missing+=("$name")
 done
+[[ ${#missing[@]} == 0 ]] || { echo "::error::secrets missing: ${missing[*]}"; exit 1; }
 
 app=dist/bashtab.app
 tmp=$(mktemp -d)
