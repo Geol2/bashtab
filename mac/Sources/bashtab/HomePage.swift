@@ -256,7 +256,7 @@ private struct ServerForm: View {
             Text("서버 추가").font(.system(size: 18, weight: .semibold))
             Form {
                 TextField("이름", text: $new.alias, prompt: Text("예: 회사서버"))
-                TextField("주소", text: $new.host, prompt: Text("192.168.0.10"))
+                TextField("주소", text: $new.host, prompt: Text("예: server.example.com"))
                 TextField("사용자", text: $new.user, prompt: Text("비우면 내 맥의 사용자 이름"))
                 TextField("포트", text: $new.port, prompt: Text("22"))
                 HStack {

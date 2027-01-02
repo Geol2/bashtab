@@ -15,7 +15,7 @@ mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 # can't run the build plugin in SwiftTerm
 bins=()
 for arch in "${archs[@]}"; do
-  args=(-c "$config" --triple "$arch-apple-macosx13.0" --product bashtab)
+  args=(-c "$config" --triple "$arch-apple-macosx13.0" --product bashtab --force-resolved-versions)
   swift build "${args[@]}"
   bins+=("$(swift build "${args[@]}" --show-bin-path)/bashtab")
 done

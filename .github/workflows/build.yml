@@ -41,7 +41,7 @@ jobs:
       - uses: actions/checkout@v4
 
       - name: Test
-        run: swift test --package-path mac
+        run: swift test --package-path mac --force-resolved-versions
 
       - name: Use the real window
         timeout-minutes: 20

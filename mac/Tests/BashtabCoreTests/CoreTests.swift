@@ -61,7 +61,7 @@ final class CoreTests: XCTestCase {
 
     func testReadsServers() throws {
         let d = try scratch()
-        let text = "\u{feff}# mine\r\nUser everyone\r\nHost web  \"db 1\" *.corp !old -oProxyCommand=x\r\n  hostname = 10.0.0.1 # here\r\n\tPORT 2222\r\n"
+        let text = "\u{feff}# mine\r\nUser everyone\r\nHost web  \"db 1\" *.corp !old -oProxyCommand=x\r\n  hostname = web.example.com # here\r\n\tPORT 2222\r\n"
             + "  User me\r\n  User later\r\nMatch host x\r\n  User nobody\r\nHost *\r\n  User any\r\nInclude *.conf config\r\n# 폴더: 회사\r\nHost erp\r\n"
         try text.write(to: d.appendingPathComponent("config"), atomically: true, encoding: .utf8)
         try "Host more\n".write(to: d.appendingPathComponent("a.conf"), atomically: true, encoding: .utf8)
@@ -69,21 +69,21 @@ final class CoreTests: XCTestCase {
         let groups = SSHConfig(dir: d).load()
         XCTAssertEqual(groups.map(\.name), ["회사", ""])
         XCTAssertEqual(groups[1].items.map(\.alias), ["web", "db 1", "more"])
-        XCTAssertEqual(groups[1].items[0].address, "me@10.0.0.1:2222")
+        XCTAssertEqual(groups[1].items[0].address, "me@web.example.com:2222")
     }
 
     func testAddsAServerAndKeepsTheRest() throws {
         let d = try scratch().appendingPathComponent(".ssh"), config = SSHConfig(dir: d)
         var new = NewHost()
-        (new.alias, new.host) = ("first", "10.0.0.1")
+        (new.alias, new.host) = ("first", "web.example.com")
         try config.add(new)
-        XCTAssertEqual(try String(contentsOf: config.file, encoding: .utf8), "Host first\n    HostName 10.0.0.1\n")
+        XCTAssertEqual(try String(contentsOf: config.file, encoding: .utf8), "Host first\n    HostName web.example.com\n")
         let mode = try FileManager.default.attributesOfItem(atPath: config.file.path)[.posixPermissions] as? Int
         XCTAssertEqual(mode, 0o600)
         try Data("Host old\r\n  Port 1".utf8).write(to: config.file)
         (new.alias, new.user, new.port, new.folder) = ("운영-1", "me", "2200", "집")
         try config.add(new)
-        XCTAssertEqual(try Data(contentsOf: config.file), Data("Host old\r\n  Port 1\r\n\r\n# 폴더: 집\r\nHost 운영-1\r\n    HostName 10.0.0.1\r\n    User me\r\n    Port 2200\r\n".utf8))
+        XCTAssertEqual(try Data(contentsOf: config.file), Data("Host old\r\n  Port 1\r\n\r\n# 폴더: 집\r\nHost 운영-1\r\n    HostName web.example.com\r\n    User me\r\n    Port 2200\r\n".utf8))
         new.alias = "OLD"
         XCTAssertThrowsError(try config.add(new))
     }
