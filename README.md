@@ -195,7 +195,7 @@ curl -fL https://github.com/Geol2/bashtab/releases/latest/download/bashtab-mac.z
 cargo build --release   # target/release/bashtab.exe
 ```
 
-`v*` 태그를 push하면 GitHub Actions가 exe를 빌드해 Release에 올리고, Scoop manifest(`bucket/bashtab.json`)의 버전과 해시를 갱신합니다. 맥용 앱(`bashtab-mac.zip`)도 같은 Release에 올라갑니다.
+`v*` 태그를 push하면 GitHub Actions가 exe를 빌드해 Release에 올리고, Scoop manifest(`bucket/bashtab.json`)의 버전과 해시를 갱신하는 PR을 엽니다. 이 PR을 병합해야 Scoop에 새 버전이 반영됩니다. 맥용 앱(`bashtab-mac.zip`)도 같은 Release에 올라갑니다.
 
 ```bash
 git tag v0.17.0 && git push origin v0.17.0
