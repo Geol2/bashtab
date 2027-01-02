@@ -4,6 +4,7 @@ use windows_sys::Win32::Foundation::*;
 use windows_sys::Win32::Graphics::Gdi::*;
 
 use crate::app::*;
+use crate::audio_view;
 use crate::convert_ui::*;
 use crate::diff_view;
 use crate::folders::*;
@@ -50,6 +51,9 @@ pub(crate) fn home_click(i: usize) {
         HomeItem::Momentum => momentum::click(),
         HomeItem::ImagesOpen => images_view::open(),
         HomeItem::Convert(t) => pick_images(t),
+        HomeItem::AudioOpen => audio_view::open(),
+        HomeItem::Audio(f) => audio_view::pick(f),
+        HomeItem::AudioStop => audio_view::stop(),
         HomeItem::ReposOpen => repos_view::open(),
         HomeItem::HomeOpen => list_page::show(None),
         HomeItem::SshOpen => ssh_view::open(),

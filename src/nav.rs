@@ -48,14 +48,15 @@ fn entries() -> Vec<Entry> {
     let a = app();
     let count = |n: usize| if n == 0 { String::new() } else { n.to_string() };
     let entry = |glyph, label, note, page, item| Entry { glyph, label, note, page, item };
-    let working = if a.converting.is_some() { "작업 중…" } else { "" };
+    let working = |on: bool| if on { "작업 중…".to_string() } else { String::new() };
     let mut list = vec![
         entry("\u{E80F}", "홈", String::new(), None, HomeItem::HomeOpen),
         entry("\u{E968}", "SSH 접속", count(a.hosts.len()), Some(Page::Ssh), HomeItem::SshOpen),
         entry("\u{E8AF}", "원격 데스크톱", count(a.desktops.len()), Some(Page::Rdp), HomeItem::RdpOpen),
         entry("\u{E8B7}", "Git 저장소", count(a.repos.list.len()), Some(Page::Repos), HomeItem::ReposOpen),
         entry("\u{E896}", "GitHub 저장소", String::new(), Some(Page::GitHub), HomeItem::GitHubOpen),
-        entry("\u{EB9F}", "이미지 변환", working.into(), Some(Page::Images), HomeItem::ImagesOpen),
+        entry("\u{EB9F}", "이미지 변환", working(a.converting.is_some()), Some(Page::Images), HomeItem::ImagesOpen),
+        entry("\u{E8D6}", "유튜브 음원", working(a.audio.busy()), Some(Page::Audio), HomeItem::AudioOpen),
     ];
     if a.hiware.is_some() {
         list.push(entry("\u{E8A7}", "HIWARE 열기", String::new(), None, HomeItem::Hiware));

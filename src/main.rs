@@ -6,6 +6,8 @@
 //! by the tab strip (Chrome style).
 
 mod app;
+mod audio;
+mod audio_view;
 mod closing;
 mod commands;
 mod convert;
@@ -516,6 +518,10 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
             convert_done();
             return 0;
         }
+        audio_view::WM_AUDIO => {
+            audio_view::news();
+            return 0;
+        }
         repos_view::WM_REPOS_DONE => {
             repos_view::scan_done();
             return 0;
@@ -700,6 +706,7 @@ fn main() {
             drag: None,
             resize: None,
             converting: None,
+            audio: Default::default(),
         }));
         app().favorites = load_favorites();
         app().recent = load_recent();

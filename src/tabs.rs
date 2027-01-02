@@ -128,7 +128,7 @@ impl Tab {
 }
 
 /// Resume every thread of a process created with CREATE_SUSPENDED.
-fn resume_process(pid: u32) {
+pub(crate) fn resume_process(pid: u32) {
     unsafe {
         let snap = CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0);
         if snap == INVALID_HANDLE_VALUE {

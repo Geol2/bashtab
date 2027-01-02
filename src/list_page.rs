@@ -18,6 +18,7 @@ pub(crate) enum Page {
     Ssh,
     Rdp,
     Images,
+    Audio,
 }
 
 /// Turn the active home tab into `page`, or back into the home page.
