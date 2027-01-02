@@ -31,10 +31,21 @@ def certificate():
     if kind.returncode or b"pkcs7-data" not in kind.stdout:
         return "MAC_CERTIFICATE is not a .p12 file"
     password = env["MAC_CERTIFICATE_PASSWORD"].rstrip("\r\n")
-    # -legacy: the older ciphers that macOS writes
-    found = openssl("pkcs12", "-legacy", "-nodes", "-passin", "env:P12_PASSWORD", data=p12, password=password)
-    if found.returncode:
+    # -legacy: with the older ciphers that macOS writes
+    for extra in (["-legacy"], []):
+        found = openssl("pkcs12", *extra, "-nodes", "-passin", "env:P12_PASSWORD", data=p12, password=password)
+        if not found.returncode:
+            break
+    if b"invalid password" in found.stderr or b"mac verify" in found.stderr.lower():
+        if len(password) > 200:
+            return "MAC_CERTIFICATE_PASSWORD is not a password: it is as long as a file"
+        if password != password.strip():
+            return "MAC_CERTIFICATE_PASSWORD has a space at its start or end"
         return "MAC_CERTIFICATE_PASSWORD is not the password of MAC_CERTIFICATE"
+    if found.returncode:
+        # OpenSSL's own words: they hold nothing of the file
+        reasons = {line.split(":")[5] for line in found.stderr.decode(errors="replace").splitlines() if line.count(":") > 6}
+        return "MAC_CERTIFICATE can't be read: " + ", ".join(sorted(reasons))
     if b"PRIVATE KEY" not in found.stdout:
         return "MAC_CERTIFICATE has no private key"
     subject = openssl("x509", "-noout", "-subject", data=found.stdout)
