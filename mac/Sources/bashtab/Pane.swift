@@ -66,6 +66,7 @@ final class Pane: NSObject, ObservableObject, Identifiable, LocalProcessTerminal
     }
 
     func type(_ text: String) {
+        view.finish()
         if started { view.send(txt: text) } else { waiting += text }
     }
 

@@ -74,6 +74,17 @@ final class SelfTest {
         view.insertText("글", replacementRange: NSRange(location: NSNotFound, length: 0))
         await until("Korean is typed once") { self.screen.contains("한글") && !self.screen.contains("한한") }
         store.type("\u{5}\u{15}")
+        // the input method stops, and then another tab is chosen, before the syllable is ended
+        let none = NSRange(location: NSNotFound, length: 0)
+        view.setMarkedText("해", selectedRange: NSRange(location: 1, length: 0), replacementRange: none)
+        view.unmarkText()
+        view.setMarkedText("보", selectedRange: NSRange(location: 1, length: 0), replacementRange: none)
+        store.newHome()
+        await wait(0.5)
+        store.closeTab(store.tab)
+        await until("a syllable is kept when another tab is chosen") { self.screen.contains("해보") && !self.screen.contains("해보보") }
+        await until("the terminal has the keyboard again") { self.window.firstResponder === view }
+        store.type("\u{5}\u{15}")
         check(store.terminalFont.fontName == Store.ownFont, "the terminal uses its own font, not \(store.terminalFont.fontName)")
         for font in ["", Store.systemFont] {
             store.fontName = font

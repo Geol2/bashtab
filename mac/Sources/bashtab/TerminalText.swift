@@ -8,10 +8,12 @@ import SwiftTerm
 /// only when a key is pressed, before the shell has echoed the syllable that
 /// the key ended, so the new letter covers that syllable. It also puts the
 /// letter at the left of its two cells, where the terminal centers it, and on
-/// a slightly different line.
+/// a slightly different line. And it forgets them when the keyboard goes to
+/// another tab or program, where they should be typed.
 final class TerminalText: LocalProcessTerminalView {
     private var marked: (text: Any, selected: NSRange, replacement: NSRange)?
     private var caret = CGRect.zero
+    private var key = false // the window had the keyboard
     private var watch: Timer?
     private var cursor: NSView?
 
@@ -20,6 +22,7 @@ final class TerminalText: LocalProcessTerminalView {
         guard hasMarkedText() else { return done() }
         marked = (string, selectedRange, replacementRange)
         caret = caretFrame
+        key = window?.isKeyWindow == true
         // the cursor would show beside the letter, which is at its place
         if let view = subviews.first(where: { !($0 is NSTextView) && $0.frame == caret }) {
             view.isHidden = true
@@ -37,9 +40,18 @@ final class TerminalText: LocalProcessTerminalView {
         super.insertText(string, replacementRange: replacementRange)
     }
 
+    /// The input method leaves the letters as they are: they are done.
     override func unmarkText() {
-        done()
+        finish()
         super.unmarkText()
+    }
+
+    /// Types the letters that are still being put together.
+    func finish() {
+        guard let marked else { return }
+        let text = (marked.text as? NSAttributedString)?.string ?? marked.text as? String ?? ""
+        insertText(text, replacementRange: NSRange(location: NSNotFound, length: 0))
+        inputContext?.discardMarkedText()
     }
 
     private func done() {
@@ -48,9 +60,11 @@ final class TerminalText: LocalProcessTerminalView {
         (watch, marked, cursor) = (nil, nil, nil)
     }
 
-    /// The cursor moved, because the echo arrived: go after it.
+    /// The cursor moved, because the echo arrived: go after it. The keyboard
+    /// went elsewhere: the letters are done.
     private func follow() {
-        guard let marked, window != nil else { return done() }
+        guard let marked else { return done() }
+        guard let window, window.firstResponder === self, window.isKeyWindow || !key else { return finish() }
         if caretFrame != caret { setMarkedText(marked.text, selectedRange: marked.selected, replacementRange: marked.replacement) }
     }
 
