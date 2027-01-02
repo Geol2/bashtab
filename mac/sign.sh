@@ -30,6 +30,9 @@ security create-keychain -p "$pass" "$keychain"
 security set-keychain-settings -t 3600 "$keychain"
 security unlock-keychain -p "$pass" "$keychain"
 security import "$tmp/cert.p12" -k "$keychain" -P "$MAC_CERTIFICATE_PASSWORD" -T /usr/bin/codesign >/dev/null
+# Apple's certificate that vouches for it, which a .p12 need not contain
+curl --proto '=https' --tlsv1.2 -fsSL --retry 3 https://www.apple.com/certificateauthority/DeveloperIDG2CA.cer -o "$tmp/ca.cer"
+security import "$tmp/ca.cer" -k "$keychain" >/dev/null
 security set-key-partition-list -S apple-tool:,apple: -s -k "$pass" "$keychain" >/dev/null
 security list-keychains -d user -s "$keychain" login.keychain-db
 identity=$(security find-identity -p codesigning "$keychain" | awk '/Developer ID Application/ { print $2; exit }')
