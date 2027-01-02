@@ -168,13 +168,13 @@ scoop install bashtab/bashtab
 - **글꼴**: 한글이 영문 두 칸에 꼭 맞는 D2Coding(Nerd Font 판, OFL)이 들어 있어서 따로 설치하지 않아도 됨. 옵션에서 SF Mono나 설치된 고정폭 글꼴로 바꿀 수 있음
 - **아직 없는 것**: 변경 내용 보기, Git·GitHub 저장소 목록, 이미지 변환, 원격 데스크톱, 모멘텀 로그인, 상태 바, 자동 업데이트(새 버전이 나오면 알려 주기만 함)
 
-터미널(기본 앱)에서 아래 한 줄을 실행하면 응용 프로그램 폴더에 설치됩니다. 새 버전으로 바꿀 때도 같습니다(bashtab을 먼저 끝내고).
+[bashtab-mac.zip](https://github.com/Geol2/bashtab/releases/latest/download/bashtab-mac.zip)을 받아 압축을 풀고, 나온 앱을 응용 프로그램 폴더로 옮겨 여세요. Apple의 서명과 공증을 받은 앱이라 따로 허용할 것이 없습니다.
+
+터미널(기본 앱)에서 아래 한 줄을 실행해도 설치됩니다. 새 버전으로 바꿀 때도 같습니다(bashtab을 먼저 끝내고).
 
 ```bash
 curl -fL https://github.com/Geol2/bashtab/releases/latest/download/bashtab-mac.zip -o /tmp/bashtab.zip && rm -rf /Applications/bashtab.app && ditto -xk /tmp/bashtab.zip /Applications && open /Applications/bashtab.app
 ```
-
-Apple의 확인(공증)을 받은 앱이 아니어서, 브라우저로 받으면 macOS가 처음에 열지 못하게 막습니다. 그때는 `xattr -dr com.apple.quarantine /Applications/bashtab.app`을 실행한 뒤 여세요.
 
 | 키 | 동작 |
 |---|---|
