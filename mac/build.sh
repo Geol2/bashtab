@@ -5,15 +5,22 @@ set -euo pipefail
 cd "$(dirname "$0")"
 
 config=${1:-release}
-args=(-c "$config")
-[[ $config == release ]] && args+=(--arch arm64 --arch x86_64)
-swift build "${args[@]}" --product bashtab
-bin=$(swift build "${args[@]}" --show-bin-path)
+archs=(arm64 x86_64)
+[[ $config == debug ]] && archs=("$(uname -m)")
 
 app=dist/bashtab.app
 rm -rf "$app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
-cp "$bin/bashtab" "$app/Contents/MacOS/"
+# one processor at a time: `--arch` twice needs Xcode's build system, which
+# can't run the build plugin in SwiftTerm
+bins=()
+for arch in "${archs[@]}"; do
+  args=(-c "$config" --triple "$arch-apple-macosx13.0" --product bashtab)
+  swift build "${args[@]}"
+  bins+=("$(swift build "${args[@]}" --show-bin-path)/bashtab")
+done
+lipo -create "${bins[@]}" -output "$app/Contents/MacOS/bashtab"
+[[ $config == release ]] && strip -x "$app/Contents/MacOS/bashtab"
 cp ../recipes.txt Resources/ssh-tab.zsh "$app/Contents/Resources/"
 # SwiftTerm is MIT licensed: its notice goes with the program
 cp .build/checkouts/SwiftTerm/LICENSE "$app/Contents/Resources/SwiftTerm-LICENSE.txt"

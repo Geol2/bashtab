@@ -44,21 +44,11 @@ jobs:
         run: swift test --package-path mac
 
       - name: Use the real window
-        if: '!cancelled()'
         timeout-minutes: 20
         run: |
           mac/build.sh debug
           mkdir -p "$RUNNER_TEMP/screens"
           BASHTAB_SELFTEST="$RUNNER_TEMP/screens" mac/dist/bashtab.app/Contents/MacOS/bashtab
-
-      - name: TEMP pictures in the log
-        if: always()
-        run: |
-          cd "$RUNNER_TEMP/screens"
-          for f in *.png; do
-            sips -Z 1080 -s format jpeg -s formatOptions 60 "$f" --out "${f%.png}.jpg" >/dev/null
-            echo "PIC ${f%.png} $(base64 -i "${f%.png}.jpg" | tr -d '\n')"
-          done
 
       - uses: actions/upload-artifact@v4
         if: always()
@@ -71,6 +61,16 @@ jobs:
           mac/build.sh
           lipo mac/dist/bashtab.app/Contents/MacOS/bashtab -verify_arch arm64 x86_64
           ditto -ck --keepParent mac/dist/bashtab.app bashtab-mac.zip
+          ls -l bashtab-mac.zip
+
+      # the program people get, unpacked the way they get it
+      - name: Start it
+        run: |
+          ditto -xk bashtab-mac.zip "$RUNNER_TEMP/app"
+          codesign --verify --strict "$RUNNER_TEMP/app/bashtab.app"
+          open "$RUNNER_TEMP/app/bashtab.app"
+          sleep 5
+          pgrep -x bashtab
 
       - uses: actions/upload-artifact@v4
         with:

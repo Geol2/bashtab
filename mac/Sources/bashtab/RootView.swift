@@ -123,6 +123,7 @@ private struct TabButton: View {
             // dragging a tab must move the tab and not the window
             store.window?.isMovable = !on
         }
+        .onDisappear { store.window?.isMovable = true }
         .gesture(DragGesture(minimumDistance: 0, coordinateSpace: .global)
             .onChanged { drag in
                 if start == nil {
