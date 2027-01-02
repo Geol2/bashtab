@@ -44,6 +44,7 @@ jobs:
         run: swift test --package-path mac
 
       - name: Use the real window
+        if: '!cancelled()'
         timeout-minutes: 20
         run: |
           mac/build.sh debug

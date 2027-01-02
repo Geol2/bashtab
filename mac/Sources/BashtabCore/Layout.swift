@@ -1,6 +1,7 @@
 // Where the panes of a split tab go: 2 side by side, 3 as one and two, 4 as
 // 2x2, 5 and 6 in three columns.
 
+import CoreGraphics
 import Foundation
 
 public let maxPanes = 6
@@ -29,20 +30,24 @@ public struct PaneLayout {
         let columns = Self.columns(count)
         let x = x.count == columns.count - 1 ? x : Self.even(columns.count)
         let y = y.count == columns.count ? y : columns.map { _ in 0.5 }
-        let edges = [0] + x.map { CGFloat($0) * size.width } + [size.width]
-        var (frames, xs, ys): ([CGRect], [CGRect], [CGRect]) = ([], [], [])
+        let half = gap / 2
+        var edges: [CGFloat] = x.map { CGFloat($0) * size.width }
+        edges = [0] + edges + [size.width]
+        var frames: [CGRect] = [], xs: [CGRect] = [], ys: [CGRect] = []
         for (c, rows) in columns.enumerated() {
-            let left = edges[c] + (c == 0 ? 0 : gap / 2)
-            let width = max(0, edges[c + 1] - (c == columns.count - 1 ? 0 : gap / 2) - left)
-            if c > 0 { xs.append(CGRect(x: edges[c] - gap / 2, y: 0, width: gap, height: size.height)) }
+            let left: CGFloat = c == 0 ? 0 : edges[c] + half
+            let right: CGFloat = c == columns.count - 1 ? size.width : edges[c + 1] - half
+            let width: CGFloat = max(0, right - left)
+            let mid: CGFloat = CGFloat(y[c]) * size.height
+            if c > 0 { xs.append(CGRect(x: edges[c] - half, y: 0, width: gap, height: size.height)) }
             if rows == 1 {
                 frames.append(CGRect(x: left, y: 0, width: width, height: size.height))
             } else {
-                let mid = CGFloat(y[c]) * size.height
-                frames.append(CGRect(x: left, y: 0, width: width, height: max(0, mid - gap / 2)))
-                frames.append(CGRect(x: left, y: mid + gap / 2, width: width, height: max(0, size.height - mid - gap / 2)))
+                let below: CGFloat = mid + half
+                frames.append(CGRect(x: left, y: 0, width: width, height: max(0, mid - half)))
+                frames.append(CGRect(x: left, y: below, width: width, height: max(0, size.height - below)))
             }
-            ys.append(CGRect(x: left, y: CGFloat(y[c]) * size.height - gap / 2, width: width, height: rows == 1 ? 0 : gap))
+            ys.append(CGRect(x: left, y: mid - half, width: width, height: rows == 1 ? 0 : gap))
         }
         (self.frames, self.xs, self.ys) = (frames, xs, ys)
     }

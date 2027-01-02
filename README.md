@@ -1,6 +1,6 @@
 # bashtab
 
-Git Bash 전용 탭 터미널 (Windows).
+Git Bash 전용 탭 터미널 (Windows). 맥에서는 zsh를 여는 [맥용 앱](#맥)을 씁니다.
 
 Git for Windows에 들어 있는 **진짜 mintty 창**을 탭 안에 그대로 끼워 넣습니다.
 터미널을 새로 구현하지 않기 때문에 글꼴·색·`~/.minttyrc` 설정이 평소 Git Bash와 똑같고,
@@ -160,13 +160,41 @@ scoop install bashtab/bashtab
 [Releases](https://github.com/Geol2/bashtab/releases)에서 `bashtab.exe`를 받아 실행하면 끝입니다.
 아직 코드 서명이 없어서 처음 실행할 때 SmartScreen 경고가 뜨면 "추가 정보 → 실행"을 누르세요.
 
+## 맥
+
+맥에는 Git Bash와 mintty가 없어서, 맥용 bashtab은 따로 만든 앱입니다([`mac/`](mac), Swift). 맥에 설정된 기본 셸(보통 zsh)이 탭으로 열립니다. macOS 13 이상, Apple 실리콘과 인텔 모두 됩니다.
+
+- **되는 것**: 탭(순서 바꾸기, 고정), 화면 나누기(최대 6개), 껐다 켜도 탭과 폴더 그대로, 홈 화면(최근·즐겨찾는 폴더, 브랜치), SSH 접속과 SFTP(`~/.ssh/config`, 폴더로 묶기), 자주 쓰는 명령과 명령 모음, 하고 싶은 일로 명령 찾기(맥에서 되는 명령으로 나옴), 글꼴과 크기
+- **아직 없는 것**: 변경 내용 보기, Git·GitHub 저장소 목록, 이미지 변환, 원격 데스크톱, 모멘텀 로그인, 상태 바, 자동 업데이트(새 버전이 나오면 알려 주기만 함)
+
+터미널(기본 앱)에서 아래 한 줄을 실행하면 응용 프로그램 폴더에 설치됩니다. 새 버전으로 바꿀 때도 같습니다(bashtab을 먼저 끝내고).
+
+```bash
+curl -fL https://github.com/Geol2/bashtab/releases/latest/download/bashtab-mac.zip -o /tmp/bashtab.zip && rm -rf /Applications/bashtab.app && ditto -xk /tmp/bashtab.zip /Applications && open /Applications/bashtab.app
+```
+
+Apple의 확인(공증)을 받은 앱이 아니어서, 브라우저로 받으면 macOS가 처음에 열지 못하게 막습니다. 그때는 `xattr -dr com.apple.quarantine /Applications/bashtab.app`을 실행한 뒤 여세요.
+
+| 키 | 동작 |
+|---|---|
+| ⌘T / ⌘N | 새 터미널 / 새 탭(홈 화면) |
+| ⌘D | 화면 나누기 |
+| ⌘W | 이 창 닫기 (하나뿐이면 탭. 고정한 탭은 제외) |
+| ⌘1~8 / ⌘9 | N번째 탭 / 마지막 탭 |
+| ⇧⌘[ / ⇧⌘] , Ctrl+Tab | 이전 / 다음 탭 |
+| ⇧⌘P | 명령 패널 열기/닫기 |
+| ⌘F | 터미널 화면에서 찾기 |
+| ⌘+ / ⌘- / ⌘0 | 글자 크기 |
+
+맥에서 빌드하려면 Xcode 26 이상이 필요합니다: `mac/build.sh` → `mac/dist/bashtab.app`. 설정과 목록은 `~/Library/Application Support/bashtab`에 있습니다.
+
 ## 빌드
 
 ```bash
 cargo build --release   # target/release/bashtab.exe
 ```
 
-`v*` 태그를 push하면 GitHub Actions가 exe를 빌드해 Release에 올리고, Scoop manifest(`bucket/bashtab.json`)의 버전과 해시를 갱신합니다.
+`v*` 태그를 push하면 GitHub Actions가 exe를 빌드해 Release에 올리고, Scoop manifest(`bucket/bashtab.json`)의 버전과 해시를 갱신합니다. 맥용 앱(`bashtab-mac.zip`)도 같은 Release에 올라갑니다.
 
 ```bash
 git tag v0.17.0 && git push origin v0.17.0
