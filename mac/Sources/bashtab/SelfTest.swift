@@ -156,11 +156,14 @@ final class SelfTest {
         }
     }
 
-    /// Draws the window into a file, which needs no permission to record the screen.
     private func picture(_ name: String) {
-        guard let view = window.contentView?.superview, let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { return }
-        view.cacheDisplay(in: view.bounds, to: rep)
-        try? rep.representation(using: .png, properties: [:])?.write(to: Self.out!.appendingPathComponent(name + ".png"))
+        let file = Self.out!.appendingPathComponent(name + ".png")
+        let p = Process()
+        p.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
+        p.arguments = ["-x", "-o", "-l", "\(window.windowNumber)", file.path]
+        try? p.run()
+        p.waitUntilExit()
+        check(FileManager.default.fileExists(atPath: file.path), "picture \(name)")
     }
 }
 #endif

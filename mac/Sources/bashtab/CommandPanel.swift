@@ -28,7 +28,7 @@ struct CommandPanel: View {
     private var search: some View {
         HStack(spacing: 7) {
             Image(systemName: "magnifyingglass").font(.system(size: 12)).foregroundStyle(Theme.soft)
-            TextField("", text: $query, prompt: Text("하고 싶은 일 찾기"))
+            TextField("", text: $query, prompt: Text("하고 싶은 일 찾기").foregroundColor(Theme.soft))
                 .textFieldStyle(.plain)
                 .font(.system(size: 13))
                 .focused($typing)

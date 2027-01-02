@@ -230,13 +230,15 @@ final class Store: ObservableObject {
 
     func focusTerminal() {
         DispatchQueue.main.async { [self] in
+            print("TEMP focus", activePane?.view.window as Any, window as Any)
             guard let view = activePane?.view, view.window === window else { return }
-            window?.makeFirstResponder(view)
+            print("TEMP made", window?.makeFirstResponder(view) as Any)
         }
     }
 
     /// Follows the keyboard focus to the pane that was clicked.
     func focused(_ responder: NSResponder?) {
+        print("TEMP now", responder.map { "\(type(of: $0))" } as Any, Thread.callStackSymbols.dropFirst(4).prefix(14).joined(separator: "\n   "))
         guard let view = responder as? NSView, let i = tab.panes.firstIndex(where: { view.isDescendant(of: $0.view) }), i != tab.focus else { return }
         tab.focus = i
     }

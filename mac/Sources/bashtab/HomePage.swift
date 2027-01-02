@@ -321,7 +321,7 @@ private struct Options: View {
                     Text("기본 (SF Mono)").tag("")
                     ForEach(Self.fonts, id: \.self) { Text($0).tag($0) }
                 }
-                .frame(maxWidth: 340)
+                .fixedSize()
                 Stepper("크기 \(Int(store.fontSize))", value: $store.fontSize, in: 8...32)
             }
             box("켤 때") {
