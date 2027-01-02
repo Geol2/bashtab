@@ -17,9 +17,12 @@ final class TerminalText: LocalProcessTerminalView {
     private var watch: Timer?
     private var cursor: NSView?
     private var cursorColor: NSColor?
+    private var frames: AnyObject? // CADisplayLink, from macOS 14
+    private var typed = 0.0
 
     override func setMarkedText(_ string: Any, selectedRange: NSRange, replacementRange: NSRange) {
         super.setMarkedText(string, selectedRange: selectedRange, replacementRange: replacementRange)
+        awake()
         guard hasMarkedText() else { return done() }
         marked = (string, selectedRange, replacementRange)
         caret = caretFrame
@@ -45,6 +48,40 @@ final class TerminalText: LocalProcessTerminalView {
     override func insertText(_ string: Any, replacementRange: NSRange) {
         done()
         super.insertText(string, replacementRange: replacementRange)
+    }
+
+    /// What is typed goes to the shell here.
+    override func send(source: TerminalView, data: ArraySlice<UInt8>) {
+        awake()
+        super.send(source: source, data: data)
+    }
+
+    /// Draws every frame until a second after the last key. A display that
+    /// changes its rate (ProMotion) slows down when nothing is drawn, and in a
+    /// window that fills it the next letters then wait for its slow frames.
+    private func awake() {
+        typed = CACurrentMediaTime()
+        guard #available(macOS 14, *), frames == nil, window != nil, isUsingMetalRenderer else { return }
+        let link = displayLink(target: self, selector: #selector(frame(_:)))
+        link.preferredFrameRateRange = CAFrameRateRange(minimum: 60, maximum: 120, preferred: 120)
+        link.add(to: .main, forMode: .common)
+        frames = link
+    }
+
+    @available(macOS 14, *)
+    @objc private func frame(_ link: CADisplayLink) {
+        guard CACurrentMediaTime() - typed < 1 else { return rest() }
+        requestRedraw()
+    }
+
+    private func rest() {
+        if #available(macOS 14, *) { (frames as? CADisplayLink)?.invalidate() }
+        frames = nil
+    }
+
+    override func viewDidMoveToWindow() {
+        rest() // it belongs to the display of the window
+        super.viewDidMoveToWindow()
     }
 
     /// A click on what Metal draws on is a click on the terminal: only that

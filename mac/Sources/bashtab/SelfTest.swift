@@ -105,6 +105,17 @@ final class SelfTest {
             await wait(0.15)
         }
         check(seen, "the cursor is seen")
+        // the display must not slow down between two keys, and may after them
+        keyboard("a")
+        var drawn = view.diagnostics.renders
+        await wait(0.8)
+        let awake = view.diagnostics.renders - drawn
+        await wait(0.7)
+        drawn = view.diagnostics.renders
+        await wait(0.8)
+        let asleep = view.diagnostics.renders - drawn
+        check(awake > 24 && asleep < 10, "it draws all the time only while typing: \(awake) frames, then \(asleep)")
+        store.type("\u{5}\u{15}")
         await speed("the shell")
         store.type("zsh -f\r")
         await wait(1)
@@ -121,14 +132,14 @@ final class SelfTest {
         window.setFrame(NSRect(x: 0, y: 0, width: 3000, height: 1700), display: true)
         store.type("clear; ls -la /usr/bin | head -300\r")
         await wait(1)
-        for _ in 0..<2 { await speed("zsh in a window of \(Int(window.frame.width))x\(Int(window.frame.height))") }
+        await speed("zsh in a window of \(Int(window.frame.width))x\(Int(window.frame.height))")
         window.setFrame(frame, display: true)
         window.toggleFullScreen(nil)
         await wait(3)
         store.type("clear; ls -la /usr/bin | head -300\r")
         await wait(1)
         check(window.styleMask.contains(.fullScreen), "the window has the display for itself")
-        for _ in 0..<2 { await speed("zsh in full screen mode, \(Int(window.frame.width))x\(Int(window.frame.height))") }
+        await speed("zsh in full screen mode, \(Int(window.frame.width))x\(Int(window.frame.height))")
         window.toggleFullScreen(nil)
         await wait(3)
         window.setFrame(frame, display: true)
@@ -253,9 +264,9 @@ final class SelfTest {
     /// How long a key takes to show, and how long the program is busy with it.
     private func speed(_ what: String) async {
         let view = store.activePane!.view
-        var shown: [Double] = [], busy: [Double] = [], drawn: [Double] = []
+        var shown: [Double] = [], busy: [Double] = []
         for i in 0..<40 {
-            let before = view.caretFrame, renders = view.diagnostics.renders, start = CACurrentMediaTime()
+            let before = view.caretFrame, start = CACurrentMediaTime()
             keyboard(String(Character(UnicodeScalar(97 + UInt8(i % 26)))))
             var last = CACurrentMediaTime(), longest = last - start
             while view.caretFrame == before, last - start < 1 {
@@ -265,16 +276,10 @@ final class SelfTest {
             }
             shown.append((last - start) * 1000)
             busy.append(longest * 1000)
-            // and when a picture with the letter went to the display
-            while view.diagnostics.renders == renders, last - start < 1 {
-                try? await Task.sleep(nanoseconds: 300_000)
-                last = CACurrentMediaTime()
-            }
-            drawn.append((last - start) * 1000)
             await wait(0.06)
         }
-        (shown, busy, drawn) = (shown.sorted(), busy.sorted(), drawn.sorted())
-        let text = String(format: "median %.1f ms, slowest %.1f ms; busy %.1f ms, at most %.1f ms; drawn %.1f ms", shown[20], shown[39], busy[20], busy[39], drawn[20]) + ", slowest " + drawn.suffix(5).map { String(Int($0)) }.joined(separator: " ")
+        (shown, busy) = (shown.sorted(), busy.sorted())
+        let text = String(format: "median %.1f ms, slowest %.1f ms; busy %.1f ms, at most %.1f ms", shown[20], shown[39], busy[20], busy[39])
         check(shown[20] < 50, "\(what): typing shows quickly: \(text)")
         store.type("\u{5}\u{15}")
         await wait(0.2)
